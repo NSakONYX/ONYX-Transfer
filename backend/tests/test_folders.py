@@ -149,7 +149,9 @@ class FolderTests(unittest.TestCase):
             state = self.state_until(websocket, lambda state: sum(
                 row["status"] == "completed" for row in state["transfers"]
             ) == 4)
-            self.assertFalse(state["resume_entries"])
+            # The sender forgets its records when its process ends, right after the last receipt.
+            if state["resume_entries"]:
+                self.state_until(websocket, lambda state: not state["resume_entries"])
             rows = {
                 (row["direction"], row["file_count"]): row for row in state["transfers"]
             }
