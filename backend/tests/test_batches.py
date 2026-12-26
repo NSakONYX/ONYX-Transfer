@@ -100,7 +100,9 @@ class BatchTests(unittest.TestCase):
             state = self.state_until(websocket, lambda state: sum(
                 row["status"] == "completed" for row in state["transfers"]
             ) == 2 * len(paths))
-            self.assertFalse(state["resume_entries"])
+            # The sender forgets its records when its process ends, right after the last receipt.
+            if state["resume_entries"]:
+                self.state_until(websocket, lambda state: not state["resume_entries"])
             self.assertEqual(api("settings")[1]["settings"], settings)
             for row in self.finished(api, "receive"):
                 self.assertEqual(Path(row["location"]), chosen.resolve())
