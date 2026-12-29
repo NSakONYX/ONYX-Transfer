@@ -130,6 +130,7 @@ class DirectConnection:
     def start(self, address, expected=None):
         if self.manager.closing:
             raise RuntimeError("ONYX Transfer is closing.")
+        self.manager.remote.require_open()
         if self.task is not None and not self.task.done():
             raise RuntimeError("A connection attempt is already in progress.")
         host, port = parse_address(address)
@@ -261,7 +262,7 @@ class DirectConnection:
     async def monitor(self):
         """Keep paired devices visible that multicast announcements do not reach."""
         while True:
-            if self.manager.settings["automatic_discovery"]:
+            if self.manager.settings["automatic_discovery"] and not self.manager.remote.closed:
                 await self.probe()
             await asyncio.sleep(PROBE_INTERVAL)
 
@@ -295,6 +296,18 @@ class DirectConnection:
         address = f"{host}:{port}"
         if self.manager.profiles.get(fingerprint)["address"] == address:
             self.observe(fingerprint, address)
+
+    def disconnect(self):
+        """Ask nobody any more, and forget who has answered."""
+        self.cancel()
+        self.verified.clear()
+        self.offers.clear()
+        if self.transport is not None:
+            self.transport.close()
+
+    def forget(self, devices):
+        for device in devices:
+            self.verified.pop(device, None)
 
     async def close(self):
         tasks = [task for task in (self.task, self.monitor_task) if task is not None]

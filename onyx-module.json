@@ -1,0 +1,2699 @@
+{
+  "manifest_version": 1,
+  "id": "onyx.transfer",
+  "name": "ONYX Transfer",
+  "version": "1.2.0",
+  "description": "Sends files and folders to paired devices in the local network",
+  "protocol": "1.1",
+  "actions": [
+    {
+      "title": "Status",
+      "name": "status",
+      "version": "1.0",
+      "kind": "query",
+      "description": "Version, receiver, queue and what this version can do",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object"
+      }
+    },
+    {
+      "title": "List devices",
+      "name": "list_devices",
+      "version": "1.0",
+      "kind": "query",
+      "description": "Paired and visible devices, and whether they can be reached",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "trusted",
+                "available"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "trusted": {
+                  "type": "boolean"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "last_seen": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "Statistics",
+      "name": "get_statistics",
+      "version": "1.0",
+      "kind": "query",
+      "description": "How much was sent and received",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "enum": [
+              "today",
+              "week",
+              "month",
+              "all"
+            ],
+            "title": "Period",
+            "default": "week"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object"
+      }
+    },
+    {
+      "title": "Own transfers",
+      "name": "list_transfers",
+      "version": "1.0",
+      "kind": "query",
+      "description": "The transfers that the caller has prepared",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfers"
+        ],
+        "properties": {
+          "transfers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "transfer_id",
+                "state",
+                "direction",
+                "title",
+                "devices",
+                "created_at"
+              ],
+              "properties": {
+                "transfer_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                },
+                "direction": {
+                  "enum": [
+                    "send",
+                    "receive"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "device_id",
+                      "name",
+                      "state"
+                    ],
+                    "properties": {
+                      "device_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "waiting_for_approval",
+                          "approved",
+                          "active",
+                          "queued",
+                          "paused",
+                          "failed",
+                          "interrupted",
+                          "cancelled",
+                          "completed",
+                          "declined",
+                          "expired"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "total_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "done_bytes": {
+                  "type": "integer"
+                },
+                "fraction": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "speed_bps": {
+                  "type": "number"
+                },
+                "eta_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "waiting_for_receiver": {
+                  "type": "boolean"
+                },
+                "can_pause": {
+                  "type": "boolean"
+                },
+                "can_resume": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "integer"
+                },
+                "finished_at": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "State of a transfer",
+      "name": "get_transfer",
+      "version": "1.0",
+      "kind": "query",
+      "description": "The state of a transfer that the caller has prepared",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Look at a selection",
+      "access": "read_private",
+      "name": "inspect_transfer",
+      "version": "1.0",
+      "kind": "query",
+      "description": "Whether an own prepared transfer can be sent, and how many files and bytes it has",
+      "authorization": "explicit",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "usable"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "All transfers",
+      "name": "list_all_transfers",
+      "version": "1.0",
+      "kind": "query",
+      "description": "The present transfers of everybody, with file and device names",
+      "authorization": "explicit",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfers"
+        ],
+        "properties": {
+          "transfers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "transfer_id",
+                "state",
+                "direction",
+                "title",
+                "devices",
+                "created_at"
+              ],
+              "properties": {
+                "transfer_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                },
+                "direction": {
+                  "enum": [
+                    "send",
+                    "receive"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "device_id",
+                      "name",
+                      "state"
+                    ],
+                    "properties": {
+                      "device_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "waiting_for_approval",
+                          "approved",
+                          "active",
+                          "queued",
+                          "paused",
+                          "failed",
+                          "interrupted",
+                          "cancelled",
+                          "completed",
+                          "declined",
+                          "expired"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "total_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "done_bytes": {
+                  "type": "integer"
+                },
+                "fraction": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "speed_bps": {
+                  "type": "number"
+                },
+                "eta_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "waiting_for_receiver": {
+                  "type": "boolean"
+                },
+                "can_pause": {
+                  "type": "boolean"
+                },
+                "can_resume": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "integer"
+                },
+                "finished_at": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "History",
+      "name": "read_history",
+      "version": "1.0",
+      "kind": "query",
+      "description": "The complete history of transfers, with file and device names",
+      "authorization": "explicit",
+      "params": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000,
+            "default": 0
+          },
+          "direction": {
+            "enum": [
+              "any",
+              "send",
+              "receive"
+            ],
+            "default": "any"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object"
+      }
+    },
+    {
+      "title": "Prepare files",
+      "risk": "low",
+      "name": "prepare_files",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Prepare sending files. Nothing is sent until the user agrees",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "x-onyx-choices": {
+                "action": "list_devices",
+                "list": "devices",
+                "value": "device_id",
+                "label": "name"
+              }
+            },
+            "title": "Devices",
+            "description": "Paired devices",
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "file-path",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "title": "Files",
+            "minItems": 1,
+            "maxItems": 256
+          }
+        },
+        "required": [
+          "recipients",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Prepare a folder",
+      "risk": "low",
+      "name": "prepare_folder",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Prepare sending a folder. Nothing is sent until the user agrees",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "x-onyx-choices": {
+                "action": "list_devices",
+                "list": "devices",
+                "value": "device_id",
+                "label": "name"
+              }
+            },
+            "title": "Devices",
+            "description": "Paired devices",
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder",
+            "format": "directory-path",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "update": {
+            "type": "boolean",
+            "title": "Smart Folder Update",
+            "description": "Send only what has changed",
+            "default": false
+          }
+        },
+        "required": [
+          "recipients",
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "attention",
+      "version": "1.0",
+      "kind": "query",
+      "description": "What waits for a decision of the user",
+      "authorization": "operator",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "Agree to a transfer",
+      "name": "approve_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Agree to a prepared transfer",
+      "authorization": "operator",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          },
+          "selection": {
+            "type": "string",
+            "title": "Selection",
+            "description": "What the user was shown, from the question. Without it, nothing is approved",
+            "maxLength": 64,
+            "default": ""
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Decline a transfer",
+      "name": "decline_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Decline a prepared transfer",
+      "authorization": "operator",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Start a transfer",
+      "risk": "medium",
+      "idempotent": true,
+      "recoverable": true,
+      "name": "start_transfer",
+      "version": "1.0",
+      "kind": "job",
+      "description": "Start a prepared transfer once the user has agreed, and follow it to its end",
+      "authorization": "explicit",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Cancel a transfer",
+      "risk": "medium",
+      "name": "cancel_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Cancel a transfer that the caller has prepared",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Pause a transfer",
+      "risk": "low",
+      "name": "pause_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Pause a transfer that the caller has prepared",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Resume a transfer",
+      "risk": "low",
+      "name": "resume_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Resume a transfer that the caller has prepared",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          }
+        },
+        "required": [
+          "transfer_id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Control any transfer",
+      "risk": "medium",
+      "name": "manage_any_transfer",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Cancel, pause or resume a transfer of anybody",
+      "authorization": "explicit",
+      "params": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "title": "Transfer",
+            "pattern": "^trf_[0-9a-f_]{1,64}$",
+            "x-onyx-choices": {
+              "action": "list_all_transfers",
+              "list": "transfers",
+              "value": "transfer_id",
+              "label": "title"
+            }
+          },
+          "operation": {
+            "enum": [
+              "cancel",
+              "pause",
+              "resume"
+            ]
+          }
+        },
+        "required": [
+          "transfer_id",
+          "operation"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "Open",
+      "name": "open",
+      "version": "1.0",
+      "kind": "command",
+      "description": "Show a view of ONYX Transfer",
+      "authorization": "standard",
+      "params": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "enum": [
+              "transfer",
+              "devices",
+              "history",
+              "statistics",
+              "settings"
+            ],
+            "title": "View",
+            "default": "transfer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "null"
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "transfer_queued",
+      "description": "A transfer waits for its device or for a free place",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer queued"
+    },
+    {
+      "name": "transfer_started",
+      "description": "A transfer has started",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer started"
+    },
+    {
+      "name": "transfer_paused",
+      "description": "A transfer was paused",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer paused"
+    },
+    {
+      "name": "transfer_resumed",
+      "description": "A paused or interrupted transfer goes on",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer resumed"
+    },
+    {
+      "name": "transfer_completed",
+      "description": "A transfer has arrived completely",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer completed"
+    },
+    {
+      "name": "transfer_cancelled",
+      "description": "A transfer was cancelled",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer cancelled"
+    },
+    {
+      "name": "transfer_failed",
+      "description": "A transfer has failed or was interrupted",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "title": "Transfer failed"
+    },
+    {
+      "name": "own_transfer_changed",
+      "description": "A transfer of the receiver has changed, with all details",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction",
+          "title",
+          "devices",
+          "created_at"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "files": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "device_id",
+                "name",
+                "state"
+              ],
+              "properties": {
+                "device_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "waiting_for_approval",
+                    "approved",
+                    "active",
+                    "queued",
+                    "paused",
+                    "failed",
+                    "interrupted",
+                    "cancelled",
+                    "completed",
+                    "declined",
+                    "expired"
+                  ]
+                }
+              }
+            }
+          },
+          "total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "done_bytes": {
+            "type": "integer"
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          },
+          "eta_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waiting_for_receiver": {
+            "type": "boolean"
+          },
+          "can_pause": {
+            "type": "boolean"
+          },
+          "can_resume": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "title": "Own transfer changed",
+      "private": true
+    },
+    {
+      "name": "transfer_progress",
+      "description": "How far a transfer is, at most once per second",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      },
+      "transient": true
+    },
+    {
+      "name": "approval_changed",
+      "description": "A transfer waits for the user, or the user has answered",
+      "data": {
+        "type": "object",
+        "required": [
+          "transfer_id",
+          "state",
+          "direction"
+        ],
+        "properties": {
+          "transfer_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting_for_approval",
+              "approved",
+              "active",
+              "queued",
+              "paused",
+              "failed",
+              "interrupted",
+              "cancelled",
+              "completed",
+              "declined",
+              "expired"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "send",
+              "receive"
+            ]
+          },
+          "fraction": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed_bps": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "device_changed",
+      "description": "A device can or cannot be reached",
+      "data": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "available"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "title": "Device changed"
+    }
+  ],
+  "permissions": [],
+  "dependencies": [],
+  "network": {
+    "purpose": "Sends and receives files directly between paired devices in the local network",
+    "own_devices": true,
+    "devices": {
+      "action": "list_devices",
+      "list": "devices",
+      "value": "device_id",
+      "label": "name"
+    }
+  },
+  "interface": {
+    "attention_action": "attention",
+    "kind": "desktop",
+    "open_action": "open",
+    "icon": "transfer"
+  },
+  "launch": {
+    "mode": "manual",
+    "program": "onyx-transfer-desktop",
+    "args": [],
+    "independent": true
+  }
+}

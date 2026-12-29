@@ -99,9 +99,7 @@ def proof_input(role, binding):
 
 
 def sign_proof(security, role, binding):
-    key = serialization.load_pem_private_key(
-        security.key_path.read_bytes(), password=None
-    )
+    key = serialization.load_pem_private_key(security.key.pem, password=None)
     return key.sign(proof_input(role, binding), ec.ECDSA(hashes.SHA256())).hex()
 
 

@@ -16,6 +16,7 @@ from backend.database import Database
 from backend.engine_manager import EngineManager
 from backend.receiver import RETRY_DELAYS
 from backend.security import DeviceSecurity
+from backend.tests.identities import use_identity
 from backend.tests.test_cancellation import read_exact, send_header
 from backend.tests.test_desktop import (
     allow_incoming,
@@ -49,7 +50,7 @@ def open_handles(pid):
 def client_context(profile, identity):
     """Connect to the receiver of a profile with another device's identity."""
     context = client_tls(profile)
-    context.load_cert_chain(identity.cert_path, identity.key_path)
+    use_identity(context, identity)
     return context
 
 

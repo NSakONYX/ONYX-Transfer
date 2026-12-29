@@ -44,6 +44,7 @@ export function DeviceProfileDialog({ device, onRemove, onCheck, onLink, onReque
 }) {
   const { view } = useBackend();
   const { profile } = device;
+  const managed = view.snapshot?.remote_access.managed;
   // The profile can change meanwhile, for example its last address. The choices of the user stay.
   const [initial] = useState(() => toDraft(profile));
   const [draft, setDraft] = useState(initial);
@@ -102,6 +103,13 @@ export function DeviceProfileDialog({ device, onRemove, onCheck, onLink, onReque
           <dd>{profile.folder_updates ? "Supported" : "Not supported when last seen"}</dd></>}
         <dt>Fingerprint</dt><dd><Fingerprint value={device.fingerprint} /></dd>
       </dl>
+      {profile.shut_out && <div className="connection-notice" role="status">
+        <span>ONYX Hub has shut out this device. The pairing stays, but nothing goes there or comes from there. {managed
+          ? "Let it in again in ONYX Hub, under Devices."
+          : "ONYX Transfer is not connected with ONYX Hub any more, so you decide here."}</span>
+        {!managed && <button className="button" type="button" disabled={disabled}
+          onClick={() => void run("let-in", () => backendApi.letDeviceIn(device.fingerprint))}>Let it in</button>}
+      </div>}
       <div className="button-group profile-actions">
         <button className="button" type="button" disabled={pending !== null} onClick={onLink}>
           <Activity size={14} aria-hidden="true" /> ONYX Link</button>

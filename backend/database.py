@@ -110,10 +110,14 @@ SWITCHES = (
 )
 
 # Boolean settings that are off until the user turns them on.
-OPTIONS = ("minimize_to_tray",)
+OPTIONS = ("minimize_to_tray", "ecosystem")
 
 # Optional limits in MiB/s. Without a value there is no limit.
 LIMITS = ("send_limit", "receive_limit")
+
+# How many days the history stays. Without a value, everything stays.
+RETENTION = ("history_days",)
+MIN_HISTORY_DAYS, MAX_HISTORY_DAYS = 1, 3650
 
 # Settings with a text as their default value.
 CHOICES = {"organize": "none"}
@@ -125,6 +129,7 @@ SETTINGS_COLUMNS = (
     *SWITCHES,
     *OPTIONS,
     *LIMITS,
+    *RETENTION,
     *CHOICES,
 )
 
@@ -356,6 +361,13 @@ class Database:
                     connection.execute(f"""
                         ALTER TABLE settings ADD COLUMN {column}
                         INTEGER CHECK({column} BETWEEN 1 AND {MAX_BANDWIDTH})
+                    """)
+
+            for column in RETENTION:
+                if column not in settings_columns:
+                    connection.execute(f"""
+                        ALTER TABLE settings ADD COLUMN {column}
+                        INTEGER CHECK({column} BETWEEN {MIN_HISTORY_DAYS} AND {MAX_HISTORY_DAYS})
                     """)
 
             for column, default in CHOICES.items():
@@ -646,9 +658,32 @@ class Database:
     def delete_transfer(self, transfer_id):
         """Delete only the entry. A transfer that can still continue keeps its own."""
         with closing(self.connect()) as connection, connection:
+            connection.execute("PRAGMA secure_delete = ON")
             return connection.execute("""
                 DELETE FROM transfers WHERE id = ? AND status NOT IN ('active', 'paused')
             """, (transfer_id,)).rowcount == 1
+
+    def forget_history(self, before, kept_keys):
+        """Delete the entries that ended earlier, except for transfers that can still continue.
+
+        Their contents are overwritten in the file, and the log of the database is emptied as well.
+        """
+        with closing(self.connect()) as connection:
+            connection.execute("PRAGMA secure_delete = ON")
+            with connection:
+                old = [
+                    row["id"] for row in connection.execute("""
+                        SELECT id, resume_key FROM transfers
+                        WHERE status NOT IN ('active', 'paused') AND finished_at < ?
+                    """, (before,))
+                    if row["resume_key"] not in kept_keys
+                ]
+                connection.executemany(
+                    "DELETE FROM transfers WHERE id = ?", [(transfer_id,) for transfer_id in old]
+                )
+            if old:
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            return len(old)
 
     def history_devices(self):
         """Return every device in the history under the name that it had last."""

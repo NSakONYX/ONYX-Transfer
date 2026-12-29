@@ -1,7 +1,6 @@
 import asyncio
 import json
 import re
-import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -33,6 +32,7 @@ from .models import (
     ProfileUpdate,
     QueueMove,
     QueuePriority,
+    RequestDecision,
     RequestLocation,
     Selection,
     SendRequest,
@@ -51,7 +51,7 @@ async def require_token(
     if credentials is None:
         raise HTTPException(status_code=401, detail="API token required")
 
-    if not secrets.compare_digest(credentials.credentials.encode(), API_TOKEN.encode()):
+    if not API_TOKEN.matches(credentials.credentials):
         raise HTTPException(status_code=401, detail="Invalid API token")
 
 
@@ -551,7 +551,9 @@ async def update_settings(data: SettingsUpdate, request: Request):
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     try:
-        return await manager.update_settings(settings)
+        answer = await manager.update_settings(settings)
+        await manager.ecosystem.configure()
+        return answer
 
     except (sqlite3.Error, OSError) as error:
         raise HTTPException(
@@ -568,6 +570,55 @@ async def get_identity(request: Request):
     identity["name"] = manager.settings["device_name"]
 
     return identity
+
+
+@router.post("/identity/renew")
+async def renew_identity(request: Request):
+    """Replace the key of this device and end all pairings."""
+    with api_errors("Unable to save the new identity"):
+        await request.app.state.manager.renew_identity()
+    return {"status": "renewed"}
+
+
+@router.get("/ecosystem/requests")
+async def get_ecosystem_requests(request: Request):
+    """What other programs on this computer want to send, and to whom."""
+    return request.app.state.manager.ecosystem.requests()
+
+
+def check_ecosystem_id(transfer_id):
+    if re.fullmatch(r"trf_[0-9a-f]{32}", transfer_id) is None:
+        raise HTTPException(status_code=400, detail="Invalid ID")
+
+
+@router.get("/ecosystem/requests/{transfer_id}/files")
+async def get_ecosystem_files(
+    transfer_id: str,
+    request: Request,
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    limit: int = Query(default=500, ge=1, le=500),
+):
+    """A part of the complete list of files."""
+    check_ecosystem_id(transfer_id)
+    with api_errors():
+        return request.app.state.manager.ecosystem.files(transfer_id, offset, limit)
+
+
+@router.post("/ecosystem/requests/{transfer_id}")
+async def decide_ecosystem_request(transfer_id: str, data: RequestDecision, request: Request):
+    check_ecosystem_id(transfer_id)
+    with api_errors():
+        await request.app.state.manager.ecosystem.decide(transfer_id, data.accept, data.selection)
+    return {"status": "submitted"}
+
+
+@router.post("/peers/{fingerprint}/let-in")
+async def let_device_in(fingerprint: str, request: Request):
+    """End what ONYX Hub has left behind for a device. Without the connection to it, only the user decides."""
+    check_fingerprint(fingerprint)
+    with api_errors("Unable to change the paired device"):
+        await request.app.state.manager.remote.let_in(fingerprint)
+    return {"status": "changed"}
 
 
 @router.get("/peers")

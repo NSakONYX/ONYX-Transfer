@@ -43,6 +43,8 @@ class DeviceProfiles:
         self.groups = {}
         # The names from pairing by fingerprint. They stay unverified labels.
         self.names = {}
+        # Paired devices that ONYX Hub has shut out.
+        self.shut_out = set()
         self.saving = set()
         # Database writes must not overtake each other.
         self.lock = asyncio.Lock()
@@ -51,6 +53,7 @@ class DeviceProfiles:
         database = self.manager.database
         try:
             peers = await asyncio.to_thread(self.manager.security.list_peers)
+            self.shut_out = await asyncio.to_thread(self.manager.security.shut_out)
         except (OSError, ValueError):
             logger.exception("Failed to read the paired devices")
             return
@@ -89,6 +92,7 @@ class DeviceProfiles:
 
     async def forget(self, fingerprint):
         self.names.pop(fingerprint, None)
+        self.shut_out.discard(fingerprint)
         self.profiles.pop(fingerprint, None)
         for group in self.groups.values():
             if fingerprint in group["members"]:
@@ -173,7 +177,7 @@ class DeviceProfiles:
     def snapshot(self):
         return {
             "device_profiles": [
-                {"fingerprint": fingerprint, **profile}
+                {"fingerprint": fingerprint, "shut_out": fingerprint in self.shut_out, **profile}
                 for fingerprint, profile in self.profiles.items()
             ],
             "device_groups": sorted(

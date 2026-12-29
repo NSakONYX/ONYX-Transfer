@@ -22,11 +22,19 @@ use std::sync::Arc;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 use backend::Backend;
-use launch::SharedPaths;
+use launch::{RequestedView, SharedPaths};
 use notifications::Notifications;
 use tray::Tray;
 
+/// What the backend offers to ONYX Hub. A test of the backend keeps the file up to date.
+const DESCRIPTION: &str = include_str!("../../../onyx-module.json");
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().skip(1).eq(["--manifest"]) {
+        // ONYX Hub shows this to the user before anything is connected.
+        println!("{DESCRIPTION}");
+        return Ok(());
+    }
     let backend = Backend::new()?;
     let startup = Arc::clone(&backend);
     let app = tauri::Builder::default()
@@ -34,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .plugin(tauri_plugin_single_instance::init(launch::started_again))
         .manage(backend)
         .manage(SharedPaths::default())
+        .manage(RequestedView::default())
         .manage(Tray::default())
         .manage(identity::PairingDraft::default())
         .manage(Notifications::default())
@@ -58,11 +67,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::get_pairing_code,
             commands::get_pairing_invitation,
             identity::get_identity,
+            identity::renew_identity,
             identity::export_identity,
             identity::import_identity,
             identity::pair_device,
             identity::remove_peer,
             commands::change_profile,
+            commands::let_device_in,
+            commands::get_ecosystem_requests,
+            commands::get_ecosystem_files,
+            commands::decide_ecosystem_request,
             commands::save_group,
             commands::delete_group,
             commands::connect_by_ip,
@@ -84,6 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             commands::change_request_location,
             location::open_location,
             launch::take_shared_paths,
+            launch::take_view,
             commands::inspect_files,
             commands::send_files,
             commands::cancel_session,

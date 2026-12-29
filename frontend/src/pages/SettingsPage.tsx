@@ -8,10 +8,11 @@ import { useBackend } from "../context/BackendProvider";
 import { backendApi, describeError } from "../services/backend";
 import { organizeChoices } from "../services/organize";
 import { MAX_BANDWIDTH, parseLimit } from "../services/transfers";
+import { RenewIdentityDialog } from "../components/ui/RenewIdentityDialog";
 import { Select } from "../components/ui/Select";
 import type { Theme } from "../context/ThemeProvider";
 import { backendStatusLabels, receiverStatusLabels } from "../types/backend";
-import type { NotificationPermission, Settings } from "../types/backend";
+import type { EcosystemState, NotificationPermission, Settings } from "../types/backend";
 
 const themes: ReadonlyArray<{ id: Theme; label: string }> = [
   { id: "onyx", label: "ONYX" },
@@ -24,6 +25,29 @@ const permissionNotes: Record<Exclude<NotificationPermission, "allowed">, string
   unavailable: "Notifications are not available on this system.",
 };
 
+const ecosystemNotes: Record<EcosystemState["state"], { label: string; note: string }> = {
+  off: { label: "Off", note: "ONYX Transfer works alone. You can also connect it in ONYX Hub, under Applications." },
+  connecting: { label: "Not connected", note: "ONYX Core does not run. It is connected by itself when ONYX Hub starts." },
+  waiting_for_approval: { label: "Awaiting approval", note: "ONYX Hub asks whether ONYX Transfer may take part. Decide there." },
+  connected: { label: "Connected", note: "You decide in ONYX Hub what other applications may ask for." },
+  stopped: { label: "Not connected", note: "ONYX Hub has declined or removed ONYX Transfer. Turn the switch off and on to ask again." },
+};
+
+const keyNotes: Record<"system" | "file", { label: string; note: string }> = {
+  system: { label: "In the key store of this system", note: "Only your user account can open it." },
+  file: { label: "In a file, without protection", note: "This system has no key store that works. Whoever can read your files can "
+    + "copy the key and pass for this computer." },
+};
+
+/** How long the history can stay, in days. Null stands for everything. */
+const historyChoices: ReadonlyArray<{ days: number | null; label: string }> = [
+  { days: null, label: "Everything" },
+  { days: 365, label: "One year" },
+  { days: 90, label: "90 days" },
+  { days: 30, label: "30 days" },
+  { days: 7, label: "7 days" },
+];
+
 type NumberField = "max_outgoing_sessions" | "send_limit" | "receive_limit";
 type Draft = Omit<Settings, NumberField> & Record<NumberField, string>;
 
@@ -32,7 +56,7 @@ const limits = [
   { field: "receive_limit", label: "Receive limit (MiB/s)" },
 ] as const;
 
-type Toggle = "automatic_discovery" | "incoming_pairing" | "incoming_transfers" | "notifications" | "minimize_to_tray";
+type Toggle = "automatic_discovery" | "incoming_pairing" | "incoming_transfers" | "notifications" | "minimize_to_tray" | "ecosystem";
 
 function Section({ title, first = false, children }: PropsWithChildren<{ title: string; first?: boolean }>) {
   const heading = useId();
@@ -57,7 +81,7 @@ function settingsKey(settings: Settings | undefined): string {
   return settings ? JSON.stringify([
     settings.device_name, settings.receive_directory, settings.max_outgoing_sessions,
     settings.automatic_discovery, settings.incoming_pairing, settings.incoming_transfers,
-    settings.notifications, settings.minimize_to_tray, settings.send_limit, settings.receive_limit, settings.organize,
+    settings.notifications, settings.minimize_to_tray, settings.ecosystem, settings.history_days, settings.send_limit, settings.receive_limit, settings.organize,
   ]) : "";
 }
 
@@ -71,6 +95,8 @@ export function SettingsPage() {
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [tray, setTray] = useState<boolean | null>(null);
+  const [renewing, setRenewing] = useState(false);
+  const [renewed, setRenewed] = useState<string[] | null>(null);
   const operation = useRef(false);
   const [pending, setPending] = useState<"choose" | "save" | null>(null);
 
@@ -91,7 +117,9 @@ export function SettingsPage() {
     values.incoming_transfers !== baseline.incoming_transfers ||
     values.notifications !== baseline.notifications ||
     values.minimize_to_tray !== baseline.minimize_to_tray ||
+    values.ecosystem !== baseline.ecosystem ||
     values.organize !== baseline.organize ||
+    values.history_days !== baseline.history_days ||
     limits.some(({ field }) => values[field] !== baseline[field])
   );
   const online = view.status === "connected" && !!settings;
@@ -271,6 +299,36 @@ export function SettingsPage() {
             ? permissionNotes[permission]
             : "Shown while the window is minimized or in the background. Requests that need your approval are answered in the app.")}
         </Section>
+        <Section title="History">
+          <div className="settings-row">
+            <label htmlFor="history-days">Keep the history for</label>
+            <Select id="history-days" value={String(values?.history_days ?? "")} disabled={disabled} aria-describedby="history-note"
+              onChange={(event) => edit({ history_days: Number(event.currentTarget.value) || null })}>
+              {historyChoices.map(({ days, label }) => <option key={label} value={String(days ?? "")}>{label}</option>)}
+              {values && !historyChoices.some(({ days }) => days === values.history_days)
+                && <option value={String(values.history_days)}>{values.history_days} days</option>}
+            </Select>
+          </div>
+          <p className="field-note" id="history-note">
+            The history has the names and places of files. Older entries are deleted for good, and the statistics no longer count them.
+            Files stay where they are.
+          </p>
+        </Section>
+        {snapshot && (snapshot.ecosystem_available || snapshot.settings.ecosystem) && (
+          <Section title="ONYX Ecosystem">
+            {toggle("ecosystem", "Connect with ONYX Hub on this computer",
+              "Applications that you allow there can see devices and prepare transfers. You approve every transfer, and the receiver still "
+              + "decides. ONYX Hub can lock remote access or shut out a device, also here. While it does not answer, nothing is sent or received.")}
+            {snapshot.ecosystem && (
+              <dl className="detail-list settings-note">
+                <dt>Connection</dt>
+                <dd>{ecosystemNotes[snapshot.ecosystem.state].label}. {ecosystemNotes[snapshot.ecosystem.state].note}</dd>
+                <dt>Versions</dt>
+                <dd>{[snapshot.ecosystem.core && `ONYX Core ${snapshot.ecosystem.core}`, snapshot.ecosystem.protocol && `protocol ${snapshot.ecosystem.protocol}`, `SDK ${snapshot.ecosystem.sdk}`].filter(Boolean).join(", ")}</dd>
+              </dl>
+            )}
+          </Section>
+        )}
         <div className="settings-actions">
           {notice && <span className={notice.kind === "error" ? "error-text" : "field-note"}
             role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</span>}
@@ -282,6 +340,23 @@ export function SettingsPage() {
           </button>
         </div>
       </form>
+      <Section title="Identity of this computer">
+        {snapshot?.key_protection && <dl className="detail-list settings-note">
+          <dt>Private key</dt>
+          <dd>{keyNotes[snapshot.key_protection].label}. {keyNotes[snapshot.key_protection].note}</dd>
+        </dl>}
+        {renewed && <div className="connection-notice" role="status">
+          <span>This computer has a new identity. {renewed.length > 0
+            ? `Now remove it on these devices, and pair them again: ${renewed.join(", ")}.` : "It can be paired now."}</span>
+        </div>}
+        <div className="settings-row">
+          <span id="renew-label">New key and fingerprint</span>
+          <button className="button" type="button" disabled={!online} aria-describedby="renew-label"
+            onClick={() => { setRenewed(null); setRenewing(true); }}>Renew identity…</button>
+        </div>
+      </Section>
+      {renewing && <RenewIdentityDialog onClose={() => setRenewing(false)}
+        onDone={(devices) => { setRenewing(false); setRenewed(devices); }} />}
       <Section title="Appearance">
         <fieldset className="theme-options">
           <legend className="visually-hidden">Color theme</legend>

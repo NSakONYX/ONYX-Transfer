@@ -124,6 +124,7 @@ class FileRequests:
         async with manager.lock:
             if manager.closing:
                 raise RuntimeError("ONYX Transfer is closing.")
+            manager.remote.require_open()
             peer = await asyncio.to_thread(manager.security.get_peer, peer_id)
             if peer.get("pairing_unconfirmed"):
                 raise RuntimeError("Confirm the pairing of this device first.")
@@ -208,6 +209,7 @@ class FileRequests:
 
     async def fulfil(self, request_id, send):
         """Send what the user has chosen for a request."""
+        self.manager.remote.require_open()
         request = self.find("incoming", request_id, "pending")
         if datetime.fromisoformat(request["expires_at"]) <= datetime.now(UTC):
             raise LookupError("This request is no longer open.")

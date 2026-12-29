@@ -681,6 +681,10 @@ i[data-tone="failed"] { background: var(--chart-failed); }
 .offered-files li + li { border-top: 1px solid var(--border); }
 .offered-files li span:first-child { color: var(--text); }
 .offered-files li span:last-child { flex-shrink: 0; }
+.request-files { max-height: min(42vh, 360px); font-size: 12px; }
+.request-files li span:first-child { overflow-wrap: anywhere; }
+.plain-list { margin: 0; padding-left: 20px; font-size: 13px; }
+.confirm-line { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .save-location { display: flex; align-items: center; gap: 6px; }
 .save-location .text-button { flex-shrink: 0; font-size: 11px; text-decoration: underline; }
 .device-dialog::backdrop { background: rgb(0 0 0 / 45%); }

@@ -6,7 +6,7 @@ use crate::backend::{
     Backend,
     api::ApiError,
     model::{
-        CancelReceipt, DeviceGroup, DeviceProfile, FolderVersion, GroupRequest, History,
+        CancelReceipt, DeviceGroup, DeviceProfile, EcosystemFiles, EcosystemRequest, FolderVersion, GroupRequest, History,
         HistoryDevice, HistoryFilter, HistoryPage, HistorySource, PairingInvitation, Peer, Preset, PresetRequest,
         Priority, ProfileChanges, QueueDirection, RequestDirection, RequestedFiles, Rules,
         SendReceipt, SendRequest, Settings, SettingsResult, Statistics,
@@ -94,6 +94,40 @@ pub async fn delete_history_entry(
     id: String,
 ) -> Result<(), ApiError> {
     backend.api()?.delete_history_entry(&id).await
+}
+
+#[tauri::command]
+pub async fn get_ecosystem_requests(
+    backend: State<'_, Arc<Backend>>,
+) -> Result<Vec<EcosystemRequest>, ApiError> {
+    backend.api()?.ecosystem_requests().await
+}
+
+#[tauri::command]
+pub async fn get_ecosystem_files(
+    backend: State<'_, Arc<Backend>>,
+    id: String,
+    offset: u32,
+) -> Result<EcosystemFiles, ApiError> {
+    backend.api()?.ecosystem_files(&id, offset).await
+}
+
+#[tauri::command]
+pub async fn decide_ecosystem_request(
+    backend: State<'_, Arc<Backend>>,
+    id: String,
+    accept: bool,
+    selection: Option<String>,
+) -> Result<(), ApiError> {
+    backend.api()?.decide_ecosystem_request(&id, accept, selection).await
+}
+
+#[tauri::command]
+pub async fn let_device_in(
+    backend: State<'_, Arc<Backend>>,
+    fingerprint: String,
+) -> Result<(), ApiError> {
+    backend.api()?.let_device_in(&fingerprint).await
 }
 
 #[tauri::command]

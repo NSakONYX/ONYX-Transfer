@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
-  BackendView, CancelReceipt, DeviceGroup, DeviceProfile, FileRequest, FolderVersion, GroupRequest, History, HistoryDevice,
+  BackendView, CancelReceipt, DeviceGroup, DeviceProfile, EcosystemFiles, EcosystemRequest, FileRequest, FolderVersion, GroupRequest, History, HistoryDevice,
   HistoryFilter, HistoryPage, HistorySource, IdentityPreview, NotificationPermission, PairingAction, PairingInvitation, Peer,
   Preset, PresetRequest, Priority, ProfileChanges, RequestedFiles, Rules, SelectedFile, SendReceipt, SendRequest, Settings,
   SettingsResult, Statistics, StatisticsQuery,
@@ -32,6 +32,9 @@ export const backendApi = {
   /** Paths from “Send with ONYX” in a file manager. Every path is returned once. */
   takeSharedPaths: () => invoke<string[]>("take_shared_paths"),
   onPathsShared: (onShared: () => void) => listen("paths-shared", onShared),
+  /** The page that ONYX Hub has asked for with `--view`, if it has not been taken yet. */
+  takeView: () => invoke<string | null>("take_view"),
+  onViewRequested: (onRequested: () => void) => listen("view-requested", onRequested),
   hasTray: () => invoke<boolean>("has_tray"),
   notificationPermission: () => invoke<NotificationPermission>("get_notification_permission"),
   restart: () => invoke<void>("restart_backend"),
@@ -41,10 +44,19 @@ export const backendApi = {
   pairingCode: (id: string) => invoke<string>("get_pairing_code", { id }),
   pairingInvitation: () => invoke<PairingInvitation>("get_pairing_invitation"),
   identity: () => invoke<Peer>("get_identity"),
+  /** Every pairing ends, and the other devices have to remove the old one themselves. */
+  renewIdentity: () => invoke<void>("renew_identity"),
   exportIdentity: () => invoke<boolean>("export_identity"),
   importIdentity: () => invoke<IdentityPreview | null>("import_identity"),
   pair: (id: number, expectedFingerprint: string) => invoke<Peer>("pair_device", { id, expectedFingerprint }),
   removePeer: (fingerprint: string) => invoke<void>("remove_peer", { fingerprint }),
+  /** Only without the connection to ONYX Hub, which decides otherwise. */
+  letDeviceIn: (fingerprint: string) => invoke<void>("let_device_in", { fingerprint }),
+  ecosystemRequests: () => invoke<EcosystemRequest[]>("get_ecosystem_requests"),
+  ecosystemFiles: (id: string, offset: number) => invoke<EcosystemFiles>("get_ecosystem_files", { id, offset }),
+  /** The selection is what the user has seen. An answer to anything else is refused. */
+  decideEcosystemRequest: (id: string, accept: boolean, selection: string | null) =>
+    invoke<void>("decide_ecosystem_request", { id, accept, selection }),
   changeProfile: (fingerprint: string, changes: ProfileChanges) =>
     invoke<DeviceProfile>("change_profile", { fingerprint, changes }),
   saveGroup: (group: GroupRequest) => invoke<DeviceGroup>("save_group", { group }),

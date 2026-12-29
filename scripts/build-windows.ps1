@@ -1,3 +1,9 @@
+param(
+    # Build a version for trying things out: no installer, and an own identity, so that
+    # it does not talk to an installed ONYX Transfer. Start it with ONYX_DATA_DIR set.
+    [switch] $TestVersion
+)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -77,8 +83,13 @@ $buildEnvironment = Join-Path $work "python-$pythonVersion-$dependencyHash"
 $builder = Join-Path $buildEnvironment 'Scripts/python.exe'
 Assert-BuildDirectory $buildEnvironment
 Invoke-Checked $python @('-I', '-m', 'venv', $buildEnvironment)
-Invoke-Checked $builder @('-I', '-m', 'pip', '--disable-pip-version-check', 'install',
-    '--only-binary=:all:', '--require-hashes', '-r', $requirements)
+Push-Location $root
+try {
+    Invoke-Checked $builder @('-I', '-m', 'pip', '--disable-pip-version-check', 'install',
+        '--only-binary=:all:', '--require-hashes', '-r', $requirements)
+} finally {
+    Pop-Location
+}
 
 $oldRustFlags = $env:RUSTFLAGS
 $oldTargetDirectory = $env:CARGO_TARGET_DIR
@@ -112,8 +123,13 @@ try {
     try {
         Invoke-Checked npm.cmd @('ci')
         $env:CARGO_TARGET_DIR = Join-Path $tauri 'target'
-        Invoke-Checked npm.cmd @('run', 'tauri', '--', 'build', '--ci', '--target', $target,
-            '--bundles', 'nsis', '--config', 'src-tauri/tauri.installer.conf.json', '--', '--locked')
+        $output = if ($TestVersion) {
+            @('--no-bundle', '--config', 'src-tauri/tauri.test.conf.json')
+        } else {
+            @('--bundles', 'nsis')
+        }
+        Invoke-Checked npm.cmd (@('run', 'tauri', '--', 'build', '--ci', '--target', $target,
+            '--config', 'src-tauri/tauri.installer.conf.json') + $output + @('--', '--locked'))
     } finally {
         Pop-Location
     }
@@ -121,6 +137,12 @@ try {
     Pop-Location
     $env:RUSTFLAGS = $oldRustFlags
     $env:CARGO_TARGET_DIR = $oldTargetDirectory
+}
+
+if ($TestVersion) {
+    $program = Get-Item -LiteralPath (Join-Path $tauri "target/$target/release/onyx-transfer-desktop.exe")
+    Write-Host "Test version: $($program.FullName)"
+    return
 }
 
 $config = Get-Content -LiteralPath (Join-Path $tauri 'tauri.conf.json') -Raw | ConvertFrom-Json

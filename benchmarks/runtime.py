@@ -36,8 +36,9 @@ class Backend:
             env={
                 **os.environ,
                 **self.diagnostics,
-                "ONYX_API_TOKEN": self.token,
                 "ONYX_DATA_DIR": str(self.profile),
+                # A benchmark never connects with the ecosystem of the user.
+                "ONYX_HOME": str(self.profile / "no-core"),
                 "ONYX_ENGINE_PATH": str(self.engine),
                 "PYTHONIOENCODING": "utf-8",
             },
@@ -45,6 +46,8 @@ class Backend:
         )
         self.reader = threading.Thread(target=self.read_stdout, daemon=True)
         self.reader.start()
+        self.process.stdin.write(self.token + "\n")
+        self.process.stdin.flush()
         try:
             try:
                 ready = self.events.get(timeout=30)

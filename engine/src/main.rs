@@ -44,6 +44,7 @@ fn run() -> io::Result<()> {
     {
         return pairing::run(&args[2]);
     }
+    host::take_key()?;
     let managed = host::is_managed();
     let (stop_sender, stop_requests) = mpsc::channel();
     if managed || command == "server" {

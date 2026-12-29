@@ -13,6 +13,7 @@ from websockets.sync.client import connect
 
 from backend.config import ENGINE_PATH
 from backend.security import DeviceSecurity
+from backend.tests.identities import use_identity
 from backend.tests.test_cancellation import read_exact, send_header, tls_context
 from backend.tests.test_desktop import (
     allow_incoming,
@@ -273,7 +274,7 @@ class ResumeTests(unittest.TestCase):
             destination.unlink()
             destination.hardlink_to(part)
             alternate = client_tls(self.profile)
-            alternate.load_cert_chain(other.cert_path, other.key_path)
+            use_identity(alternate, other)
             with self.wire_session(context=alternate, receipts=True) as peer:
                 self.offer(peer, name, transfer_id, resume=True)
                 self.assertEqual(read_exact(peer, 1), b"\x04")
@@ -434,7 +435,7 @@ class ResumeTests(unittest.TestCase):
             name, transfer_id = "bound.bin", bytes([2]) * 16
             self.make_partial(api, name, transfer_id)
             alternate = client_tls(self.profile)
-            alternate.load_cert_chain(other.cert_path, other.key_path)
+            use_identity(alternate, other)
             with self.wire_session(context=alternate) as peer:
                 self.offer(peer, name, transfer_id, resume=True)
                 self.assertEqual(read_exact(peer, 1), b"\x04")

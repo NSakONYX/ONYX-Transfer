@@ -11,23 +11,38 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from .device_key import DeviceKey, KeyUnavailableError, system_store
+
 TLS_NAME = "onyx.invalid"
 CERTIFICATE_PEM = re.compile(
     r"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----"
 )
 
 
+# The key of the engine's environment under which the private key travels. It is no text on purpose: if somebody forgets to
+# take it out, the engine does not start, instead of getting the key in a real environment variable.
+PRIVATE_KEY = object()
+SHUT_OUT = "ONYX Hub has shut out this device. Its trust is unchanged, but nothing goes there or comes from there."
+
+
 class AlreadyPairedError(ValueError):
     pass
 
 
+class ShutOutError(ValueError):
+    def __init__(self):
+        super().__init__(SHUT_OUT)
+
+
 class DeviceSecurity:
-    def __init__(self, directory):
+    def __init__(self, directory, store=system_store):
         self.directory = directory
 
-        self.key_path = directory / "device.key"
+        self.key = DeviceKey(directory, self.write_file, store() if store else None)
         self.cert_path = directory / "device.pem"
         self.ca_path = directory / "ca.pem"
+        # Exists while a new identity replaces the old one, so that an interruption leaves neither of them half.
+        self.renewal_path = directory / "identity.renewal"
 
         self.peers_directory = directory / "peers"
 
@@ -60,15 +75,35 @@ class DeviceSecurity:
         for path in self.peers_directory.glob("*.pairing"):
             path.unlink()
 
-        paths = (self.key_path, self.cert_path, self.ca_path)
-
-        if all(path.is_file() for path in paths):
+        if self.renewal_path.exists():
+            self.renew_identity()
             return
 
-        if any(path.exists() for path in paths):
-            raise RuntimeError("Incomplete device identity - recovery required")
+        parts = (self.key.exists(), self.cert_path.is_file(), self.ca_path.is_file())
+
+        if all(parts):
+            certificate = self.load_certificate(self.cert_path.read_text(encoding="utf-8"))
+            self.key.load(certificate, self.fingerprint(certificate))
+            return
+
+        if any(parts):
+            raise KeyUnavailableError("Incomplete device identity - recovery required")
 
         self.generate_identity()
+
+    def renew_identity(self):
+        """Replace the key, for example after somebody else may have got it. All pairings end.
+
+        The other devices still trust the old key until their users remove it there. Nothing here can do that for them.
+        """
+        self.write_file(self.renewal_path, b"")
+        for path in self.peers_directory.iterdir():
+            path.unlink()
+        self.key.forget()
+        self.cert_path.unlink(missing_ok=True)
+        self.ca_path.unlink(missing_ok=True)
+        self.generate_identity()
+        self.renewal_path.unlink()
 
     def generate_identity(self):
         now = datetime.now(UTC)
@@ -142,7 +177,7 @@ class DeviceSecurity:
             serialization.NoEncryption(),
         )
 
-        self.write_file(self.key_path, private_key)
+        self.key.create(private_key, device_certificate, self.fingerprint(device_certificate))
 
         self.write_file(
             self.cert_path, device_certificate.public_bytes(serialization.Encoding.PEM)
@@ -173,7 +208,7 @@ class DeviceSecurity:
     def list_peers(self):
         peers = []
 
-        for path in self.peers_directory.glob("*.json"):
+        for path in (*self.peers_directory.glob("*.json"), *self.peers_directory.glob("*.shut")):
             peers.append(json.loads(path.read_text(encoding="utf-8")))
 
         return peers
@@ -281,8 +316,29 @@ class DeviceSecurity:
             "ca_pem": ca.public_bytes(serialization.Encoding.PEM).decode(),
         }
 
+    def shut_out_path(self, fingerprint):
+        return self.peers_directory / f"{fingerprint}.shut"
+
+    def shut_out(self):
+        """The paired devices that ONYX Hub has shut out."""
+        return {path.stem for path in self.peers_directory.glob("*.shut")}
+
+    def set_shut_out(self, fingerprint, shut_out):
+        """Hide the record of a device from everything that looks for trust, also from the engine, or bring it back.
+
+        The name of one file decides, so there is no moment in between, and it holds after a restart.
+        """
+        path = self.peers_directory / f"{fingerprint}.json"
+        hidden = self.shut_out_path(fingerprint)
+        source, target = (path, hidden) if shut_out else (hidden, path)
+        if source.is_file():
+            os.replace(source, target)
+
     def new_peer_path(self, fingerprint):
         path = self.peers_directory / f"{fingerprint}.json"
+
+        if self.shut_out_path(fingerprint).exists():
+            raise ShutOutError()
 
         if path.exists():
             raise AlreadyPairedError(
@@ -322,6 +378,9 @@ class DeviceSecurity:
 
         path = self.peers_directory / f"{fingerprint}.json"
 
+        if self.shut_out_path(fingerprint).exists():
+            raise ShutOutError()
+
         if not path.is_file():
             raise ValueError("Device is not paired")
 
@@ -332,16 +391,18 @@ class DeviceSecurity:
             raise ValueError("Invalid peer fingerprint")
 
         path = self.peers_directory / f"{fingerprint}.json"
+        hidden = self.shut_out_path(fingerprint)
 
-        if not path.is_file():
+        if not path.is_file() and not hidden.is_file():
             raise ValueError("Paired device not found")
 
-        path.unlink()
+        path.unlink(missing_ok=True)
+        hidden.unlink(missing_ok=True)
 
     def base_environment(self):
         return {
             "ONYX_TLS_CERT": str(self.cert_path),
-            "ONYX_TLS_KEY": str(self.key_path),
+            PRIVATE_KEY: self.key.pem,
             "ONYX_IDENTITY_ID": self.identity()["fingerprint"],
         }
 

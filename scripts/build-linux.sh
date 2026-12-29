@@ -84,11 +84,11 @@ fi
 read -r dependency_hash _ < <(sha256sum "$requirements")
 venv="$work/python-$python_version-${dependency_hash:0:12}"
 "$python_home/bin/python3" -I -m venv "$venv"
+cd -- "$root"
 builder="$venv/bin/python"
 "$builder" -I -m pip --disable-pip-version-check install \
     --only-binary=:all: --require-hashes -r "$requirements"
 
-cd -- "$root"
 engine_target="$work/engine-target"
 CARGO_TARGET_DIR="$engine_target" cargo build --locked --release --target "$target" \
     --manifest-path "$root/engine/Cargo.toml"

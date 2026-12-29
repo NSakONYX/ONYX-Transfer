@@ -230,6 +230,8 @@ The **Transfer Inspector** in the details of a transfer shows its stages with th
 
 **Remove entry** deletes the record from the history and the statistics. It never deletes the file.
 
+The history has the names and places of files, so you can limit how long it stays: **Settings → History → Keep the history for** has 7 days, 30 days, 90 days, one year and everything, which is the choice at the beginning. Older entries are deleted for good, also from the free space of the database file, and no longer count in the statistics. Copies of the profile that you or a backup program have made keep them.
+
 **Export** writes the entire history or the entries that match the current filters to a CSV or JSON file. It contains names, sizes, times, devices, addresses, locations and checksums, but no fingerprints, keys, codes or tokens. In CSV files, text that a spreadsheet would run as a formula starts with an apostrophe.
 
 An open History page refreshes after a terminal record is committed or the WebSocket reconnects. It keeps the selected filters and page number and returns to the last available page if the result count shrinks. New matching records can move individual rows between pages as the result set changes.
@@ -246,6 +248,52 @@ An open History page refreshes after a terminal record is committed or the WebSo
 - The **average speed** divides the network data by the time in which data was transferred. Pauses, waiting for approval and local copying do not count. The **peak speed** is the highest speed measured over at least one second.
 
 Transfers from older versions count with their size and result, but they have no network data or speeds. A note shows how many there are.
+
+## Connect with ONYX Hub
+
+ONYX Hub is a separate application that brings programs on your computer together. If you use it, connect ONYX Transfer from either side:
+
+- In ONYX Hub, open **Applications → ONYX Transfer → Connect** and choose the permissions. Nothing else is needed here: ONYX Transfer turns its own switch on, at once or with its next start.
+- Or turn on **Settings → ONYX Ecosystem → Connect with ONYX Hub on this computer** and save. ONYX Hub then asks once whether you trust ONYX Transfer.
+
+After that you can
+
+- open ONYX Transfer and its pages from ONYX Hub,
+- see your devices and transfers there, and pause, resume or cancel them,
+- let other programs and your own automations prepare transfers.
+
+A program needs your permission in ONYX Hub before it sees anything. It can only **prepare** a transfer. You see every file and every device and approve or decline it, and the receiving person decides as always. If there are too many files for ONYX Hub, it sends you to ONYX Transfer: **Look at it** opens the complete list with all devices. Only what you have seen is sent. If a file is changed or replaced after your answer, nothing leaves the computer.
+
+### Remote access and blocked devices
+
+As long as the connection is on, ONYX Hub also decides whether ONYX Transfer may reach other devices:
+
+- **All remote access is locked in ONYX Hub.** Nothing is sent or received, and running transfers stop. After unlocking, resume the transfers that you want to continue. None goes on by itself, and requests of other programs have to be asked again.
+- **ONYX Core does not answer.** ONYX Core runs in the background, also while the window of ONYX Hub is closed. If it ends, ONYX Transfer cannot know whether there is a lock, so it uses no network until ONYX Core is back. The same is true until you have admitted ONYX Transfer in ONYX Hub.
+- **ONYX Hub shuts out one device.** The pairing stays, but nothing goes there or comes from there. The Devices page shows it.
+
+A notice above every page says why nothing is sent.
+
+### Disconnect
+
+The connection is off by default and concerns only this computer. ONYX Transfer does not need ONYX Hub. To disconnect, turn the switch off. It stays off until you turn it on again or connect ONYX Transfer in ONYX Hub anew. ONYX Transfer then has only its own rules, and a lock in ONYX Hub no longer reaches it. A device that ONYX Hub had shut out stays so until you open it on the Devices page and select **Let it in**.
+
+The same section of the settings shows whether the connection works, the versions of ONYX Core, of its protocol and of the SDK.
+
+## The identity of this computer
+
+A private key proves to paired devices that this computer is itself. **Settings → Identity of this computer** shows how it is kept:
+
+- **In the key store of this system**: Windows encrypts it for your user account (DPAPI). On Linux it is in the keyring of the desktop, for example GNOME Keyring or KWallet.
+- **In a file, without protection**: this system has no key store that works. Whoever can read your files can copy the key.
+
+A key from an older version moves into the key store at the first start. The old file is deleted only after the key could be read again from there, and all pairings stay. If the keyring is locked or belongs to somebody else later, ONYX Transfer does not start and says so. It never makes a new key by itself.
+
+Neither protects the key from a program that runs under your account. If you think that somebody has copied it, or you have lost a copy of the profile, renew it:
+
+1. Select **Renew identity…**. The computer gets a new key and a new fingerprint. All transfers stop and all pairings on this computer end.
+2. On **every** device in the list, open **Devices**, select this computer and **Remove trust**. Until then such a device accepts the old key. No version of ONYX Transfer can do this for you, because the other devices trust nobody else.
+3. Pair the devices again.
 
 ## Settings
 

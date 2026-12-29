@@ -163,6 +163,12 @@ pub async fn get_identity(backend: State<'_, Arc<Backend>>) -> Result<Peer, ApiE
     })
 }
 
+/// Replace the key of this device, for example if somebody else could have read it. Every pairing ends.
+#[tauri::command]
+pub async fn renew_identity(backend: State<'_, Arc<Backend>>) -> Result<(), ApiError> {
+    backend.api()?.renew_identity().await
+}
+
 #[tauri::command]
 pub async fn export_identity(
     backend: State<'_, Arc<Backend>>,

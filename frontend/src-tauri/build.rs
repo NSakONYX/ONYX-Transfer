@@ -42,6 +42,7 @@ fn main() {
         "has_tray",
         "get_folder_versions",
         "take_shared_paths",
+        "take_view",
         "clear_queue",
         "prioritize_queued",
         "move_queued",
@@ -65,6 +66,11 @@ fn main() {
         "dismiss_verification",
         "save_preset",
         "delete_preset",
+        "get_ecosystem_requests",
+        "get_ecosystem_files",
+        "decide_ecosystem_request",
+        "let_device_in",
+        "renew_identity",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

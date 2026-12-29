@@ -19,6 +19,12 @@ npm.cmd run tauri -- dev
 
 On Linux and macOS, use `python3` to create the environment, `.venv/bin/python` to install dependencies, and `npm` instead of `npm.cmd`.
 
+The [connection to ONYX Hub](architecture.md#onyx-hub) needs one more package, which comes with the repository. Without it, or with an older one, everything else works and the settings do not show the switch.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade --no-index --find-links vendor onyx-sdk
+```
+
 Tauri starts Vite and the Python backend automatically. The receiver starts with the backend. For development, Tauri looks for Python in the project or backend `.venv` before using the executable on `PATH`. `ONYX_PYTHON` can select an absolute interpreter path and `ONYX_PROJECT_DIR` can select an absolute checkout path. `ONYX_ENGINE_PATH` overrides the debug engine path. The default profile is `~/.onyx-transfer`, and `ONYX_DATA_DIR` can select a separate profile.
 
 ## Build the Windows installer
@@ -32,6 +38,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.
 The script downloads and verifies a project-local CPython 3.14.11 build, installs the hash-pinned Python build dependencies, builds the engine in release mode, freezes the backend with PyInstaller onedir and runs Tauri's NSIS build. It uses the npm lockfile and Rust lockfiles. The first build requires internet access for the build dependencies and Windows installer tools.
 
 The script prints the finished installer path and size. The output is under `frontend/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The staging area and build toolchain are ignored by Git.
+
+### A version for trying things out
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -TestVersion
+```
+
+This builds the same program without an installer, as `onyx-transfer-desktop.exe` with its `runtime` directory in `frontend/src-tauri/target/x86_64-pc-windows-msvc/release/`. It has an identity of its own, so it does not hand its command line to an installed ONYX Transfer. It would still use the usual profile, so **set `ONYX_DATA_DIR` to another directory before you start it**. Close the installed app first, because both use the same ports.
+
+```powershell
+$env:ONYX_DATA_DIR = "$env:TEMP\onyx-transfer-test"
+.\frontend\src-tauri\target\x86_64-pc-windows-msvc\release\onyx-transfer-desktop.exe
+```
 
 ## Build Linux packages
 
@@ -102,3 +121,5 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 Run the managed backend tests from the repository root with `python -m unittest discover -s backend/tests` using the prepared virtual environment. The tests use isolated temporary profiles. The receiver test uses the built engine and is skipped if its executable is missing or the receiver port is already busy.
+
+The tests of the connection to ONYX Hub start a real ONYX Core with a temporary directory. They need the SDK from `vendor/`, the debug engine and the path of a built `onyx-core` in `ONYX_CORE_BIN`, and are skipped without them. `python backend/tests/ecosystem_stage.py` starts the same devices for trying things out by hand.

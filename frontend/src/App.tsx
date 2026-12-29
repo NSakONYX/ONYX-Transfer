@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useBackend } from "./context/BackendProvider";
+import { EcosystemRequests } from "./components/ui/EcosystemRequests";
 import { IncomingTransfers } from "./components/ui/IncomingTransfers";
 import { PairingPanel } from "./components/ui/PairingPanel";
 import { PeerRequests } from "./components/ui/PeerRequests";
@@ -11,6 +12,7 @@ import { useFileSelection } from "./hooks/useFileSelection";
 import type { SendOptions } from "./hooks/useFileSelection";
 import { useNotificationFocus } from "./hooks/useNotificationFocus";
 import { useSharedPaths } from "./hooks/useSharedPaths";
+import { useRequestedView } from "./hooks/useRequestedView";
 import { useSpeedLog } from "./hooks/useSpeedLog";
 import { DevicesPage } from "./pages/DevicesPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -18,7 +20,7 @@ import type { HistoryRequest, Resend } from "./pages/HistoryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StatisticsPage } from "./pages/StatisticsPage";
 import { TransferPage } from "./pages/TransferPage";
-import { connectionNotice } from "./services/connection";
+import { closedNotice, connectionNotice } from "./services/connection";
 import type { FileRequest } from "./types/backend";
 
 const ordinary: SendOptions = { priority: null, update: false };
@@ -42,6 +44,8 @@ export function App() {
 
   const connection = connectionNotice(view);
   const receiver = view.status === "connected" ? view.snapshot?.receiver : undefined;
+  const closed = view.status === "connected" && view.snapshot
+    ? closedNotice(view.snapshot.remote_access, view.snapshot.ecosystem?.state) : null;
   const trusted = peers?.data;
   useEffect(() => {
     if (trusted) {
@@ -92,6 +96,7 @@ export function App() {
   }
 
   useSharedPaths((paths) => prepare([], paths));
+  useRequestedView(navigate);
 
   const dropping = useFileDrop(page === "transfer" || page === "devices", (paths, target) => {
     if (page === "transfer") {
@@ -130,6 +135,7 @@ export function App() {
               </button>
             </div>
           )}
+          {closed && <div className="connection-notice" role="alert"><span>{closed}</span></div>}
           {receiver?.status === "failed" && (
             <div className="connection-notice" role="alert">
               <span>Incoming transfers are unavailable. {receiver.error}</span>
@@ -140,6 +146,7 @@ export function App() {
           )}
           <PairingPanel />
           <IncomingTransfers />
+          <EcosystemRequests />
           <PeerRequests all={page === "devices"} answering={answering && page === "transfer" ? answering.id : null} onAnswer={answer} />
           {page === "transfer" && <TransferPage selection={selection} dragging={dropping !== null} speeds={speeds}
             recipients={recipients} onRecipients={setRecipients} options={options} onOptions={setOptions}

@@ -19,6 +19,8 @@ class Discovery:
         self.changed = False
         self.stopped = asyncio.Event()
         self.task = None
+        # Counts the identities of this device, so that a new one is announced at once.
+        self.identities = 0
 
     def observe(self, event):
         key = (event["peer_id"], event["address"])
@@ -73,13 +75,15 @@ class Discovery:
             await self.task
 
     async def run(self, configuration):
-        worker = reader = previous = peer_id = None
+        worker = reader = previous = None
         retry_at = 0
         try:
             while not self.stopped.is_set():
                 now = time.monotonic()
                 self.publish(now)
                 desired = configuration()
+                if desired is not None:
+                    desired = (*desired, self.identities)
                 if desired != previous:
                     retry_at = 0
                     previous = desired
@@ -92,19 +96,17 @@ class Discovery:
                     retry_at = now + RETRY_INTERVAL
 
                 if desired is not None and worker is None and now >= retry_at:
-                    name, receiver_available, pairing_available = desired
+                    name, receiver_available, pairing_available, _ = desired
                     try:
-                        if peer_id is None:
-                            identity = await asyncio.to_thread(self.security.identity)
-                            peer_id = identity["fingerprint"]
+                        identity = await asyncio.to_thread(self.security.identity)
                         worker = await self.bridge.start(
                             ["advertise", "1" if receiver_available else "0"],
                             {
-                                "ONYX_DEVICE_NAME": name, "ONYX_IDENTITY_ID": peer_id,
+                                "ONYX_DEVICE_NAME": name, "ONYX_IDENTITY_ID": identity["fingerprint"],
                                 "ONYX_PAIRING_AVAILABLE": "1" if pairing_available else "0",
                             },
                         )
-                    except (OSError, ValueError) as error:
+                    except (OSError, RuntimeError, ValueError) as error:
                         logger.warning("Unable to start automatic discovery: %s", error)
                         retry_at = now + RETRY_INTERVAL
                     else:

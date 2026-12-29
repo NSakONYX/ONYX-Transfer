@@ -237,6 +237,7 @@ class RandomStateTests(unittest.IsolatedAsyncioTestCase):
 
     async def open(self):
         security = Mock()
+        security.shut_out.return_value = set()
         security.list_peers.side_effect = lambda: [
             {"fingerprint": peer, "name": name} for peer, name in self.world.trusted.items()
         ]

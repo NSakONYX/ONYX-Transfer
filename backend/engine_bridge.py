@@ -4,20 +4,103 @@ import os
 import subprocess
 
 from .config import ENGINE_PATH, PACKAGED
+from .security import PRIVATE_KEY
+
+# The commands of the engine that talk to other devices, and those of them that have a device at the other end.
+SESSIONS = {
+    "server", "client", "client-folder", "client-folder-update", "resume", "link", "file-request"
+}
+# The connections that this device opens itself. The receiver waits for others, and can have none.
+CALLS = SESSIONS - {"server"}
+NETWORK = SESSIONS | {"advertise", "discover"}
+END_SECONDS = 5
 
 
 class EngineBridge:
+    def __init__(self, access=None):
+        # Decides whether the network may be used at all, see `remote_access`.
+        self.access = access
+        # The running processes that use it, with their command and their environment.
+        self.network = {}
+
+    def running(self, commands=NETWORK):
+        """The processes with these commands. What has ended is forgotten."""
+        self.network = {
+            process: command for process, command in self.network.items() if process.returncode is None
+        }
+        return [process for process, (name, _) in self.network.items() if name in commands]
+
+    async def end_network(self, manager, devices=None):
+        """End every process that uses the network, or those that can have a connection with these devices."""
+        def concerned():
+            return [
+                process for process in self.running()
+                # The receiver can serve several devices. Its other senders can resume their transfers.
+                if devices is None or self.network[process][0] == "server"
+                or self.network[process][1] in devices
+            ]
+
+        for job_id, process in list(manager.processes.items()):
+            if process in concerned():
+                manager.jobs[job_id]["stop_requested"] = True
+        for process in concerned():
+            if process.stdin is not None:
+                # The engine ends as soon as nobody can give it orders any more.
+                process.stdin.close()
+        deadline = asyncio.get_running_loop().time() + END_SECONDS
+        while (left := concerned()) and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.05)
+        for process in left:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        while concerned():
+            await asyncio.sleep(0.05)
+
+    async def start(self, arguments, environment=None):
+        """Start the engine. Its private key goes through its input, so that no other program can read it."""
+        uses_network = arguments[0] in NETWORK
+        if uses_network and self.access is not None:
+            self.access.require_open()
+        environment = dict(environment or {})
+        private_key = environment.pop(PRIVATE_KEY, None)
+        process = await self._launch(arguments, environment | ({"ONYX_TLS_KEY": "-"} if private_key else {}))
+        if uses_network:
+            self.network[process] = arguments[0], environment.get("ONYX_EXPECTED_PEER")
+        try:
+            if private_key:
+                process.stdin.write(json.dumps(private_key.decode("ascii")).encode("ascii") + b"\n")
+                await process.stdin.drain()
+            # The lock can have come while the process started.
+            if uses_network and self.access is not None:
+                self.access.require_open()
+        except ConnectionError as error:
+            await self._end(process)
+            raise RuntimeError("The transfer engine has ended unexpectedly.") from error
+        except BaseException:
+            await self._end(process)
+            raise
+        return process
+
     @staticmethod
-    async def start(arguments, environment=None):
+    async def _end(process):
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await process.wait()
+
+    @staticmethod
+    async def _launch(arguments, environment):
         if not ENGINE_PATH.is_file():
             raise FileNotFoundError(f"Rust engine not found: {ENGINE_PATH}")
 
         process_environment = os.environ.copy()
 
-        if environment:
-            process_environment.update(environment)
+        process_environment.update(environment)
         process_environment["ONYX_MANAGED_ENGINE"] = "1"
-        process_environment.pop("ONYX_API_TOKEN", None)
         if PACKAGED and os.name == "posix":
             # PyInstaller prepends _internal for Python extensions. The native
             # engine uses the library search path from before Python started.

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { connectionNotice } from "./src/services/connection.ts";
+import { closedNotice, connectionNotice } from "./src/services/connection.ts";
 import { byteAxis, countAxis, labelledPeriods, periodLabel } from "./src/services/charts.ts";
 import {
   deviceNames, groupNote, olderNote, pairedDevices, parseSize, recipientNote, searchDevices, splitSize, toggleRecipients,
 } from "./src/services/devices.ts";
+import { FILES_PER_PAGE, lastName, pageNote, requester, requestTitle } from "./src/services/ecosystem.ts";
 import { formatBytes, formatDuration, formatEta, formatFiles, formatFilesDone, formatProgress, formatSpeed, progressValue } from "./src/services/format.ts";
 import { elapsedSeconds, emptyFilter, historyType, isFiltered } from "./src/services/history.ts";
 import { builtInPresets, includesRules, noRules, parseRules, ruleSummary, toggleRules } from "./src/services/exclusions.ts";
@@ -41,6 +42,30 @@ const announced = (peer_id, address, changes = {}) => ({ peer_id, name: "UDP lab
 const state = (changes = {}) => ({
   devices: [], device_profiles: [], jobs: [], transfers: [], sessions: [], queue: [], operations: [], pending_requests: [],
   settings: { automatic_discovery: true }, ...changes,
+});
+
+test("a closed network says why, and who can open it", () => {
+  assert.equal(closedNotice({ managed: false, reason: null }, "off"), null);
+  assert.equal(closedNotice({ managed: true, reason: null }, "connected"), null);
+  assert.match(closedNotice({ managed: true, reason: "locked" }, "connected"), /locked in ONYX Hub/);
+  assert.match(closedNotice({ managed: true, reason: "unknown" }, "waiting_for_approval"), /Until you decide there/);
+  assert.match(closedNotice({ managed: true, reason: "unknown" }, "connecting"), /does not answer.*end the connection/);
+  // A version without the SDK reports no state. The network stays closed then as well.
+  assert.match(closedNotice({ managed: true, reason: "unknown" }, undefined), /missing or too old.*nothing is sent or received/);
+});
+
+test("requests of other programs name what is sent, to whom and by whom", () => {
+  const file = (path) => ({ path, is_folder: false });
+  const request = (sources, recipients, problem = null) => requestTitle({ sources, recipients, problem });
+  assert.equal(request([file("C:\\files\\plan.txt")], ["Laptop"]), "Send “plan.txt” to Laptop?");
+  assert.equal(request([file("/a/1"), file("/a/2")], ["Laptop", "Phone"]), "Send 2 files to 2 devices?");
+  assert.equal(request([file("/a/1")], ["Laptop"], "It is gone."), "“1” for Laptop cannot be sent");
+  assert.equal(lastName("/home/me/project/"), "project");
+  assert.equal(lastName("/"), "/");
+  assert.equal(requester({ requested_by: "onyx.flow" }), "The application onyx.flow");
+  assert.equal(requester({ requested_by: null }), "You, in ONYX Hub");
+  assert.equal(pageNote(0, FILES_PER_PAGE + 1), "1 to 500 of 501");
+  assert.equal(pageNote(FILES_PER_PAGE, FILES_PER_PAGE + 1), "501 to 501 of 501");
 });
 
 test("a transfer needs valid files and at least one device", () => {

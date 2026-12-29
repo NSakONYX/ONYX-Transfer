@@ -1,0 +1,42 @@
+{
+  "id": "onyx.transfer",
+  "name": "ONYX Transfer",
+  "summary": "Files between your devices, directly and encrypted.",
+  "description": "Sends files and folders between your computers and phones in the same network, without a cloud.",
+  "category": "Files",
+  "icon": "transfer",
+  "publisher": "onyxtransfer",
+  "features": [
+    "Files and folders of any size",
+    "Paired devices",
+    "Encrypted connections",
+    "Pause and resume"
+  ],
+  "describes_itself": true,
+  "describes_itself_since": "1.1.0",
+  "connect_hint": "This version of ONYX Transfer cannot take part in ONYX yet. It needs version 1.1.0 or later.",
+  "install": {
+    "windows": {
+      "name": "ONYX Transfer",
+      "program": "onyx-transfer-desktop.exe",
+      "data": []
+    },
+    "linux": {
+      "name": "onyx-transfer",
+      "program": "onyx-transfer-desktop",
+      "data": []
+    }
+  },
+  "release": {
+    "version": "1.2.0",
+    "notes": [
+      "The private key of this computer moves into the key store of the system. Pairings stay.",
+      "Before you agree to a transfer of another application, you see every file and every device. Only that is sent.",
+      "A lock of all remote access in ONYX Hub also stops ONYX Transfer. While ONYX Core does not run, a connected ONYX Transfer uses no network.",
+      "You choose how long the history stays, and can give this computer a new identity."
+    ],
+    "requires": {
+      "core": ">=0.4"
+    }
+  }
+}

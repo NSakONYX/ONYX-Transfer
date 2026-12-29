@@ -51,6 +51,8 @@ export interface DeviceProfile {
   folder_updates: boolean | null;
   /** Whether the device can run speed tests with this one. */
   link_tests: "ask" | "always" | "never";
+  /** ONYX Hub has shut it out. The pairing stays, and nothing goes there or comes from there. */
+  shut_out: boolean;
 }
 
 /** Subfolders for received files. */
@@ -94,6 +96,46 @@ export interface AutoAccepted {
   accepted_at: string;
 }
 
+/** The connection to ONYX Hub on this computer. */
+export interface EcosystemState {
+  state: "off" | "connecting" | "waiting_for_approval" | "connected" | "stopped";
+  core: string | null;
+  protocol: string | null;
+  sdk: string;
+}
+
+/** Whether this computer may talk to other devices now. ONYX Hub can lock it as long as it is connected. */
+export interface RemoteAccess {
+  managed: boolean;
+  /** “unknown” means that ONYX Core does not answer, so nobody knows whether there is a lock. */
+  reason: "locked" | "unknown" | null;
+}
+
+/** What another program on this computer wants to send. Only the user decides about it. */
+export interface EcosystemRequest {
+  id: string;
+  /** Null if the user has prepared it in ONYX Hub. */
+  requested_by: string | null;
+  recipients: string[];
+  /** Stands for exactly these files and recipients. An answer names it. */
+  selection: string | null;
+  /** Why it cannot be sent. */
+  problem: string | null;
+  update: boolean;
+  sources: { path: string; is_folder: boolean }[];
+  file_count: number;
+  total_bytes: number;
+  /** Milliseconds since 1970. */
+  created_at: number;
+  expires_at: number | null;
+}
+
+/** A part of the complete list. The paths in a folder start below it. */
+export interface EcosystemFiles {
+  total: number;
+  items: { path: string; bytes: number }[];
+}
+
 export interface Settings {
   device_name: string;
   receive_directory: string;
@@ -103,6 +145,10 @@ export interface Settings {
   incoming_transfers: boolean;
   notifications: boolean;
   minimize_to_tray: boolean;
+  /** Whether modules on this computer can ask for transfers through ONYX Hub. */
+  ecosystem: boolean;
+  /** How many days the history stays. Null stands for everything. */
+  history_days: number | null;
   /** Limits in MiB/s for all transfers together. Null stands for unlimited. */
   send_limit: number | null;
   receive_limit: number | null;
@@ -136,7 +182,7 @@ export interface PairingState {
   listener_error: string | null;
 }
 
-export type ReceiverStatus = "starting" | "listening" | "stopping" | "disabled" | "retrying" | "failed";
+export type ReceiverStatus = "starting" | "listening" | "stopping" | "disabled" | "retrying" | "failed" | "locked";
 
 export interface ReceiverState {
   status: ReceiverStatus;
@@ -610,6 +656,14 @@ export interface Snapshot {
   resume_entries: ResumeEntry[];
   resume_error: string | null;
   settings: Settings;
+  /** Whether this version can connect to ONYX Hub. */
+  ecosystem_available: boolean;
+  ecosystem: EcosystemState | null;
+  /** Requests of other programs on this computer that wait for the user. */
+  ecosystem_requests: string[];
+  remote_access: RemoteAccess;
+  /** “file” means that this system has no key store that works. */
+  key_protection: "system" | "file" | null;
   pending_requests: IncomingRequest[];
   request_results: RequestResult[];
   selections: PartialAcceptance[];
@@ -745,6 +799,7 @@ export const receiverStatusLabels: Record<ReceiverStatus, string> = {
   disabled: "Turned off",
   retrying: "Restarting after an error",
   failed: "Unavailable",
+  locked: "Closed",
 };
 
 export const backendStatusLabels: Record<BackendStatus, string> = {

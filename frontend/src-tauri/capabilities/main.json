@@ -51,6 +51,7 @@
     "allow-has-tray",
     "allow-get-folder-versions",
     "allow-take-shared-paths",
+    "allow-take-view",
     "allow-clear-queue",
     "allow-prioritize-queued",
     "allow-move-queued",
@@ -73,6 +74,11 @@
     "allow-cancel-verification",
     "allow-dismiss-verification",
     "allow-save-preset",
-    "allow-delete-preset"
+    "allow-delete-preset",
+    "allow-get-ecosystem-requests",
+    "allow-get-ecosystem-files",
+    "allow-decide-ecosystem-request",
+    "allow-let-device-in",
+    "allow-renew-identity"
   ]
 }

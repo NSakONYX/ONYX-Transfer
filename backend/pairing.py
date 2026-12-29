@@ -98,7 +98,7 @@ class Pairing:
         return self.server is not None
 
     async def configure(self):
-        if self.manager.settings.get("incoming_pairing", True):
+        if self.manager.settings.get("incoming_pairing", True) and not self.manager.remote.closed:
             if self.server is None:
                 try:
                     self.server = await asyncio.start_server(
@@ -122,6 +122,12 @@ class Pairing:
             self.server = None
         self.listener_error = None
 
+    def stop_all(self):
+        """End everything, also what this device has started. A pairing that both sides have already saved stays."""
+        self.stop_listening()
+        for session in self.active.values():
+            session.cancelled.set()
+
     async def close(self):
         self.stop_listening()
         for session in self.active.values():
@@ -134,6 +140,7 @@ class Pairing:
         It holds the public identity and the local addresses, and nothing that is secret. A
         device that scans it still needs the consent and the one-time code.
         """
+        self.manager.remote.require_open()
         if not self.available:
             raise RuntimeError(
                 self.listener_error or "Pairing requests are turned off in the settings."
@@ -159,7 +166,7 @@ class Pairing:
         )
 
     def incoming(self, reader, writer):
-        if not self.available or self.manager.closing:
+        if not self.available or self.manager.closing or self.manager.remote.closed:
             writer.close()
             return
         try:
@@ -181,6 +188,7 @@ class Pairing:
         self.launch(session, self.receive(session))
 
     def start(self, fingerprint, address):
+        self.manager.remote.require_open()
         if self.manager.closing or any(
             session.role == "initiator" for session in self.active.values()
         ):

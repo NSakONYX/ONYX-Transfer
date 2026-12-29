@@ -5,7 +5,7 @@
 //! engine as a library calls `embed` once, before it uses anything else.
 use std::env;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -79,6 +79,25 @@ pub struct Host {
 
 static HOST: OnceLock<Host> = OnceLock::new();
 
+/// The private key that the program which runs this process has given.
+static KEY: OnceLock<Zeroizing<Vec<u8>>> = OnceLock::new();
+/// A key takes some hundred bytes.
+const MAX_KEY_LINE: u64 = 16 * 1024;
+
+/// Take the private key from the first line of the standard input, if `ONYX_TLS_KEY` is `-`. So it is in no file, no
+/// argument and no environment variable, where others could find it. Call this before anything else reads there.
+pub fn take_key() -> io::Result<()> {
+    if env::var_os("ONYX_TLS_KEY").is_none_or(|value| value != "-") {
+        return Ok(());
+    }
+    let mut line = Zeroizing::new(String::new());
+    io::stdin().lock().by_ref().take(MAX_KEY_LINE).read_line(&mut line)?;
+    let missing = |_| io::Error::new(io::ErrorKind::InvalidInput, "The private key was not given");
+    let key = serde_json::from_str::<String>(&line).map_err(missing)?;
+    let _ = KEY.set(Zeroizing::new(key.into_bytes()));
+    Ok(())
+}
+
 /// Returns whether this is the first call. The identity stays the same afterwards.
 pub fn embed(host: Host) -> bool {
     HOST.set(host).is_ok()
@@ -105,10 +124,11 @@ pub fn certificate_pem() -> io::Result<Vec<u8>> {
 }
 
 pub fn private_key_pem() -> io::Result<Zeroizing<Vec<u8>>> {
-    embedded().map_or_else(
-        || read("ONYX_TLS_KEY").map(Zeroizing::new),
-        |host| Ok(host.private_key_pem.clone()),
-    )
+    match (embedded(), KEY.get()) {
+        (Some(host), _) => Ok(host.private_key_pem.clone()),
+        (None, Some(key)) => Ok(key.clone()),
+        (None, None) => read("ONYX_TLS_KEY").map(Zeroizing::new),
+    }
 }
 
 pub fn ca_pem() -> io::Result<Vec<u8>> {

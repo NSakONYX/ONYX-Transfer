@@ -61,7 +61,7 @@ The pictures show the desktop app on Linux and the Android app in an emulator, w
 
 ## Download
 
-Get version 1.0.0 from [**GitHub Releases**](https://github.com/NSakONYX/ONYX-Transfer/releases/latest) and compare it with `SHA256SUMS.txt`, as the [installation guide](docs/installation.md#verify-a-download) explains.
+Get the latest version from [**GitHub Releases**](https://github.com/NSakONYX/ONYX-Transfer/releases/latest) and compare it with `SHA256SUMS.txt`, as the [installation guide](docs/installation.md#verify-a-download) explains.
 
 | System | Package | Signature |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ If the devices do not find each other, use [Connect by IP](docs/usage.md#connect
 - **Encryption.** Transfers use TLS 1.3, and both sides prove their identity. Devices that are not paired are refused during the handshake.
 - **Consent.** Being paired gives no access to files. Requests for files show nothing about the other device, and speed tests need the permission of the person there.
 - **Integrity.** SHA-256 verifies every file before it appears. A folder appears only when all of it has been verified. Resumed transfers check the data that they already have.
-- **Private keys** stay on the device. On Android, a key of the Android Keystore encrypts them. On a computer they are in your profile, protected by the permissions of your user account.
+- **Private keys** stay on the device. On Android, a key of the Android Keystore encrypts them. On a computer they are in the key store of the system, if there is one that works. The settings show it, and can [renew the identity](docs/usage.md#the-identity-of-this-computer).
 - **No telemetry.** The apps contact no server. They talk to devices in private networks only.
 
 ONYX Transfer has not been audited by independent experts. It uses established libraries, rustls and opaque-ke, instead of its own cryptography. The `opaque-ke` version is a [prerelease](docs/pairing.md#dependencies-and-assumptions).
@@ -120,6 +120,7 @@ All apps contain the same Rust engine for discovery, TLS, transfers, resuming an
 | [`frontend/`](frontend/) | Desktop interface in React and TypeScript, and the Tauri host in [`src-tauri/`](frontend/src-tauri/) |
 | [`mobile/`](mobile/) | Android app: Rust core, Tauri host, Kotlin and React |
 | [`scripts/`](scripts/) | Builds of the installers with locked dependencies |
+| [`vendor/`](vendor/) | The SDK for the optional connection to ONYX Hub |
 | [`docs/`](docs/) | Documentation |
 
 ## Build from source
@@ -135,6 +136,8 @@ npm ci
 npm run tauri -- dev
 ```
 
+The optional [connection to ONYX Hub](docs/building.md#run-the-desktop-app-in-development) needs one more package from `vendor/`.
+
 On Windows, use `python`, `.\.venv\Scripts\python.exe` and `npm.cmd` instead. A separate absolute `ONYX_DATA_DIR` keeps development away from your real profile. The [building guide](docs/building.md) explains how to create the installers, and the [Android page](docs/mobile.md#build) how to build and sign the APK.
 
 ## Known limitations
@@ -149,7 +152,7 @@ On Windows, use `python`, `.\.venv\Scripts\python.exe` and `npm.cmd` instead. A 
 
 ## Future development
 
-Development ends with version 1.0.0 for now. Ideas for later are signed Windows and macOS packages, an app for iOS and a recognition of renamed files in folder updates.
+Version 1.2.0 protects the private key of a computer, limits the history if you want that, and shows everything that another program wants to send before you agree. With the optional [connection to ONYX Hub](docs/usage.md#connect-with-onyx-hub), a lock there also counts here. Ideas for later are signed Windows and macOS packages, an app for iOS and a recognition of renamed files in folder updates.
 
 ## License
 

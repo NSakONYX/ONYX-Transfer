@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from .config import MAX_BANDWIDTH
+from .database import MAX_HISTORY_DAYS, MIN_HISTORY_DAYS
 from .directories import ORGANIZE, PROFILE_ORGANIZE
 
 Fingerprint = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
@@ -55,6 +56,14 @@ class ApprovalDecision(BaseModel):
     base: str | None = Field(default=None, min_length=1, max_length=4096)
     # The numbers of the chosen files, if not all of them.
     files: list[int] | None = Field(default=None, min_length=1, max_length=256)
+
+
+class RequestDecision(BaseModel):
+    """The answer to a request of another program on this computer."""
+
+    accept: bool = Field(strict=True)
+    # What the user was shown. Something else cannot be approved with it.
+    selection: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class RequestLocation(BaseModel):
@@ -259,6 +268,12 @@ class SettingsUpdate(BaseModel):
     incoming_transfers: bool = Field(default=True, strict=True)
     notifications: bool = Field(default=True, strict=True)
     minimize_to_tray: bool = Field(default=False, strict=True)
+    ecosystem: bool = Field(default=False, strict=True)
+
+    # How many days the history stays. None stands for everything.
+    history_days: int | None = Field(
+        default=None, ge=MIN_HISTORY_DAYS, le=MAX_HISTORY_DAYS, strict=True
+    )
 
     # Subfolders for received files.
     organize: Organize = "none"

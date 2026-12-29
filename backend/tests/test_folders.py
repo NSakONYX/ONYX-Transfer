@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from backend.config import ENGINE_PATH
 from backend.security import DeviceSecurity
 from backend.tests import test_resume
+from backend.tests.identities import use_identity
 from backend.tests.test_cancellation import read_exact, tls_context
 from backend.tests.test_desktop import client_tls, request, wait_for
 from backend.tests.test_resume import RECEIPT_PROTOCOL, RECEIVER_PORT, sever_after
@@ -299,7 +300,7 @@ class FolderTests(unittest.TestCase):
             self.assertEqual((saved["offset"], saved["files_done"]), (3000, 0))
 
             alternate = client_tls(self.profile)
-            alternate.load_cert_chain(other.cert_path, other.key_path)
+            use_identity(alternate, other)
             with self.wire_session(context=alternate) as peer:
                 self.assertEqual(self.offer(peer, data, transfer_id, resume=True), UNAVAILABLE)
             with self.wire_session() as peer:

@@ -12,7 +12,7 @@ from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool
 
 from .api import require_token
-from .config import API_HOST, CONFIGURED_TOKEN
+from .config import API_HOST, API_TOKEN
 from .main import app
 
 
@@ -61,6 +61,17 @@ async def request_shutdown(
     return {"status": "stopping"}
 
 
+def read_token():
+    """Take the token from the first line that the owner writes. The rest of the pipe only says that it is still there."""
+    line = b""
+    while len(line) <= API_TOKEN.MAX_LENGTH and not line.endswith(b"\n"):
+        byte = os.read(sys.stdin.fileno(), 1)
+        if not byte:
+            break
+        line += byte
+    return line.endswith(b"\n") and API_TOKEN.take(line)
+
+
 def watch_owner(loop, server, finished):
     try:
         while os.read(sys.stdin.fileno(), 1):
@@ -80,7 +91,7 @@ def watch_owner(loop, server, finished):
 
 
 async def serve(port=0):
-    if not CONFIGURED_TOKEN:
+    if not await asyncio.to_thread(read_token):
         announce("desktop_error", code="missing_token")
         return 1
 

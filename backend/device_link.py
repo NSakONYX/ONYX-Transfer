@@ -54,6 +54,7 @@ class DeviceLink:
         async with manager.lock:
             if manager.closing:
                 raise RuntimeError("ONYX Transfer is closing.")
+            manager.remote.require_open()
             await asyncio.to_thread(manager.security.get_peer, peer_id)
             if self.current is not None:
                 raise RuntimeError("Another connection check is still running.")

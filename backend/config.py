@@ -78,13 +78,41 @@ def validate_address(address):
     return f"{ip}:{port}"
 
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.2.0"
 API_HOST = "127.0.0.1"
 API_PORT = 8000
 
-CONFIGURED_TOKEN = os.getenv("ONYX_API_TOKEN")
 
-API_TOKEN = CONFIGURED_TOKEN or secrets.token_urlsafe(32)
+
+class ApiToken:
+    """What a program needs to use the local API.
+
+    The desktop application gives it through the standard input, which nobody else can read. It is not in an argument,
+    not in an environment variable and never in an output or a log.
+    """
+
+    MIN_LENGTH, MAX_LENGTH = 32, 256
+
+    def __init__(self):
+        self.value = secrets.token_urlsafe(32)
+        self.given = False
+
+    def take(self, line):
+        """Use the token from the first line of the standard input. Return whether it is one."""
+        try:
+            token = line.decode("ascii").strip()
+        except UnicodeDecodeError:
+            return False
+        if not self.MIN_LENGTH <= len(token) <= self.MAX_LENGTH or not token.isprintable():
+            return False
+        self.value, self.given = token, True
+        return True
+
+    def matches(self, text):
+        return secrets.compare_digest(text.encode(), self.value.encode())
+
+
+API_TOKEN = ApiToken()
 
 
 class InvalidDataDirectoryError(ValueError):

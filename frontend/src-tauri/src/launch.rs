@@ -3,6 +3,8 @@
 //! The command line is `onyx-transfer-desktop --send PATH...`. Everything after the
 //! option is a path, also if it looks like another option. Paths are only shown in the
 //! send view, where the user chooses a device and confirms. They never reach a shell.
+//!
+//! ONYX Hub opens a page with `--view NAME`. Unknown names only show the window.
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -12,6 +14,9 @@ use crate::tray;
 
 const OPTION: &str = "--send";
 const SHARED_EVENT: &str = "paths-shared";
+const VIEW_OPTION: &str = "--view";
+const VIEW_EVENT: &str = "view-requested";
+const VIEWS: [&str; 5] = ["transfer", "devices", "history", "statistics", "settings"];
 /// More than one selection can hold, so that the interface can explain its limits.
 const MAX_PATHS: usize = 1024;
 
@@ -32,6 +37,24 @@ impl SharedPaths {
     }
 }
 
+/// The page that the interface has not shown yet.
+#[derive(Default)]
+pub struct RequestedView(Mutex<Option<&'static str>>);
+
+impl RequestedView {
+    fn set(&self, view: &'static str) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(view);
+    }
+}
+
+/// Return the page in the arguments of a process.
+fn view(arguments: &[String]) -> Option<&'static str> {
+    let [_, option, name] = arguments else {
+        return None;
+    };
+    VIEWS.into_iter().find(|view| option == VIEW_OPTION && name == view)
+}
+
 /// Return the paths in the arguments of a process that was started in a directory.
 fn paths(arguments: impl IntoIterator<Item = String>, directory: &Path) -> Vec<String> {
     let mut arguments = arguments.into_iter().skip(1);
@@ -48,7 +71,11 @@ fn paths(arguments: impl IntoIterator<Item = String>, directory: &Path) -> Vec<S
 /// Remember the paths from the command line of this process.
 pub fn initialize(app: &AppHandle) {
     // A name that is not valid Unicode cannot be sent. It is shown as a missing file.
-    let arguments = std::env::args_os().map(|argument| argument.to_string_lossy().into_owned());
+    let arguments: Vec<String> =
+        std::env::args_os().map(|argument| argument.to_string_lossy().into_owned()).collect();
+    if let Some(view) = view(&arguments) {
+        app.state::<RequestedView>().set(view);
+    }
     let directory = std::env::current_dir().unwrap_or_default();
     app.state::<SharedPaths>().add(paths(arguments, &directory));
 }
@@ -56,6 +83,10 @@ pub fn initialize(app: &AppHandle) {
 /// The app was started again. This process stays the only one and shows its window.
 pub fn started_again(app: &AppHandle, arguments: Vec<String>, directory: String) {
     tray::show_window(app);
+    if let Some(view) = view(&arguments) {
+        app.state::<RequestedView>().set(view);
+        let _ = app.emit_to("main", VIEW_EVENT, ());
+    }
     let shared = paths(arguments, Path::new(&directory));
     if !shared.is_empty() && app.state::<SharedPaths>().add(shared) {
         let _ = app.emit_to("main", SHARED_EVENT, ());
@@ -65,6 +96,11 @@ pub fn started_again(app: &AppHandle, arguments: Vec<String>, directory: String)
 #[tauri::command]
 pub fn take_shared_paths(shared: State<'_, SharedPaths>) -> Vec<String> {
     shared.take()
+}
+
+#[tauri::command]
+pub fn take_view(requested: State<'_, RequestedView>) -> Option<&'static str> {
+    requested.0.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
 #[cfg(test)]
@@ -95,6 +131,23 @@ mod tests {
                 format!("{directory}{separator}-rf")
             ]
         );
+    }
+
+    #[test]
+    fn only_known_pages_can_be_opened() {
+        let parse = |arguments: &[&str]| {
+            view(&arguments.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        assert_eq!(parse(&["onyx", "--view", "history"]), Some("history"));
+        for arguments in [
+            &["onyx"][..],
+            &["onyx", "--view"],
+            &["onyx", "--view", "other"],
+            &["onyx", "--view", "history", "x"],
+            &["onyx", "--send", "history"],
+        ] {
+            assert_eq!(parse(arguments), None, "{arguments:?}");
+        }
     }
 
     #[test]

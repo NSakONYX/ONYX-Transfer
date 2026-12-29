@@ -53,6 +53,7 @@ function DeviceRow({ device, over, disabled, onFavorite, onLink, onRequest, onOp
           {name !== realName && ` · ${realName}`}{device.address && ` · ${device.address}`}</span>
         {profile.auto_accept && <span className="rule-note">Auto-Accept up to {formatBytes(profile.auto_accept_limit)}</span>}
         {device.unconfirmed && <span>Mutual pairing unconfirmed</span>}
+        {profile.shut_out && <span className="request-notice">Shut out by ONYX Hub. Nothing goes there or comes from there.</span>}
       </div>
       <div className="button-group">
         <button className="icon-button" type="button" aria-label={`ONYX Link with ${name}`} title="ONYX Link: check the connection"
@@ -88,6 +89,8 @@ export function DevicesPage({ dropTarget, profile, onProfile, link, onLink, onCh
   const outgoingPairing = view.snapshot?.pairing.sessions.some((session) => session.role === "initiator");
   const online = view.status === "connected";
   const connection = online ? view.connection : 0;
+  // The identity of this device changes only when all pairings end.
+  const trustRevision = view.snapshot?.trust_revision ?? 0;
   const local = identity?.connection === connection ? identity : null;
   const discovery = view.snapshot?.jobs.filter((job) => job.kind === "discover").pop();
   const discovering = busy === "discover" || discovery?.status === "starting" || discovery?.status === "running";
@@ -108,7 +111,7 @@ export function DevicesPage({ dropTarget, profile, onProfile, link, onLink, onCh
       (reason: unknown) => { if (current) setIdentity({ connection, error: describeError(reason) }); },
     );
     return () => { current = false; };
-  }, [connection]);
+  }, [connection, trustRevision]);
 
   function show(next: OpenDialog) {
     clearActionError();

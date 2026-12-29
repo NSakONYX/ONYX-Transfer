@@ -11,7 +11,7 @@ use reqwest::Client;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 use tokio::{
-    io::{self, AsyncBufReadExt, BufReader},
+    io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, Command},
     sync::oneshot,
     time,
@@ -130,16 +130,21 @@ impl Launch {
         })
     }
 
-    fn command(&self, token: &str) -> Command {
+    fn command(&self) -> Command {
         let mut command = Command::new(&self.executable);
         command
             .args(&self.args)
             .current_dir(&self.directory)
-            .env("ONYX_API_TOKEN", token)
+            // A version before 1.2 took the token from here.
+            .env_remove("ONYX_API_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        // Only this program can be opened through ONYX Hub, if the user has connected it.
+        if let Ok(application) = env::current_exe() {
+            command.env("ONYX_TRANSFER_APPLICATION", application);
+        }
         if self.packaged {
             command
                 .env_remove("ONYX_ENGINE_PATH")
@@ -212,6 +217,10 @@ impl Announcement {
             Self::DesktopError { code } if code == "bind_failed" => Err(ApiError::new(
                 "bind_failed",
                 "The backend could not bind a local port.",
+            )),
+            Self::DesktopError { code } if code == "identity_unavailable" => Err(ApiError::new(
+                "identity_unavailable",
+                "The key store of this system cannot open the key of this device. Sign in as the same user, or unlock the key store, and restart the backend.",
             )),
             Self::DesktopError { code } if code == "invalid_data_directory" => Err(ApiError::new(
                 "invalid_data_directory",
@@ -311,7 +320,7 @@ pub async fn supervise(
 ) -> Result<(), ApiError> {
     let launch = Launch::resolve(app)?;
     let token = token()?;
-    let mut child = launch.command(&token).spawn().map_err(|_| {
+    let mut child = launch.command().spawn().map_err(|_| {
         ApiError::new(
             "launch_failed",
             if launch.packaged {
@@ -321,7 +330,12 @@ pub async fn supervise(
             },
         )
     })?;
-    let stdin = child.stdin.take();
+    let mut stdin = child.stdin.take();
+    // Nobody else can read this pipe, unlike the arguments and the environment of a process.
+    if let Some(stdin) = &mut stdin {
+        // An error means that the process has already ended, which is noticed below.
+        let _ = stdin.write_all(format!("{token}\n").as_bytes()).await;
+    }
     let (ready_sender, ready_receiver) = oneshot::channel();
     let stdout_task = child
         .stdout
@@ -366,7 +380,6 @@ pub async fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::AsyncWriteExt;
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -413,18 +426,13 @@ mod tests {
             directory: ".".into(),
             packaged: false,
         };
-        let command = launch.command(&a);
+        // The command does not even learn the token, and it takes an old variable away.
+        let command = launch.command();
         assert!(
             command
                 .as_std()
                 .get_envs()
-                .any(|(key, value)| key == "ONYX_API_TOKEN" && value == Some(OsStr::new(&*a)))
-        );
-        assert!(
-            command
-                .as_std()
-                .get_args()
-                .all(|arg| arg != OsStr::new(&*a))
+                .any(|(key, value)| key == "ONYX_API_TOKEN" && value.is_none())
         );
     }
 

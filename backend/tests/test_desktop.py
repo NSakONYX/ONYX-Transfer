@@ -22,6 +22,7 @@ from websockets.sync.client import connect
 
 from backend.config import ENGINE_PATH, PROJECT_ROOT
 from backend.database import Database
+from backend.tests.identities import use_identity
 
 
 def port_is_free():
@@ -57,8 +58,9 @@ def desktop(profile, *, port=0, receive=False):
     token = secrets.token_hex(32)
     environment = {
         **os.environ,
-        "ONYX_API_TOKEN": token,
         "ONYX_DATA_DIR": str(profile),
+        # The Core of the user is no part of a test. It could have left a credential for Transfer.
+        "ONYX_HOME": str(Path(profile) / "no-core"),
     }
     command = [sys.executable, "-B", "-m", "backend.desktop"]
     if port:
@@ -91,6 +93,9 @@ def desktop(profile, *, port=0, receive=False):
 
         reader = threading.Thread(target=read_stdout, daemon=True)
         reader.start()
+        # As the desktop application does it: other programs can read an environment, but not a pipe.
+        process.stdin.write(token + "\n")
+        process.stdin.flush()
         try:
             yield process, token, events
         finally:
@@ -220,7 +225,7 @@ class ManagedBackendTests(unittest.TestCase):
         (broken / "security" / "device.key").write_text("incomplete", encoding="utf-8")
         with desktop(broken) as (process, _, events):
             self.assertEqual(events.get(timeout=15), {
-                "event": "desktop_error", "code": "initialization_failed",
+                "event": "desktop_error", "code": "identity_unavailable",
             })
             self.assertNotEqual(process.wait(timeout=10), 0)
 
@@ -257,7 +262,7 @@ class ManagedBackendTests(unittest.TestCase):
 
             security = profile / "security"
             context = client_tls(profile)
-            context.load_cert_chain(security / "device.pem", security / "device.key")
+            use_identity(context, security)
             body = b"keep the active session"
             filename = b"test.txt"
             raw = socket.create_connection(("127.0.0.1", 7878), timeout=5)
@@ -437,9 +442,7 @@ class ManagedBackendTests(unittest.TestCase):
 
                 security = sender_profile / "security"
                 context = client_tls(receiver_profile)
-                context.load_cert_chain(
-                    security / "device.pem", security / "device.key"
-                )
+                use_identity(context, security)
                 raw = socket.create_connection(("127.0.0.1", 7878), timeout=5)
                 partial = b"part.bin"
                 with context.wrap_socket(raw, server_hostname="onyx.invalid") as peer:

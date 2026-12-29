@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from websockets.sync.client import connect
 
 from backend.config import ENGINE_PATH
+from backend.tests.identities import use_identity
 from backend.tests.test_desktop import (
     allow_incoming,
     client_tls,
@@ -31,7 +32,7 @@ def tls_context(profile, *, server=False):
         context.load_verify_locations(cafile=str(security / "ca.pem"))
     else:
         context = client_tls(profile)
-    context.load_cert_chain(security / "device.pem", security / "device.key")
+    use_identity(context, security)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     return context
 

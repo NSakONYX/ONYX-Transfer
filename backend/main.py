@@ -1,5 +1,4 @@
 import asyncio
-import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,12 +13,12 @@ from .config import (
     API_TOKEN,
     APP_VERSION,
     CONFIGURED_DATA_DIRECTORY,
-    CONFIGURED_TOKEN,
     DATA_DIRECTORY,
     InvalidDataDirectoryError,
     validate_data_directory,
 )
 from .database import Database
+from .device_key import KeyUnavailableError
 from .engine_manager import EngineManager
 from .profile_lock import ProfileInUseError, lock_profile
 from .security import DeviceSecurity
@@ -37,6 +36,17 @@ def initialize_profile():
     return database, settings, security
 
 
+def leave_token():
+    """Without the desktop application, a developer finds the token in the profile, which only the user can read.
+
+    An output could end up in a log, so it names only the file.
+    """
+    path = DATA_DIRECTORY / "api.token"
+    DeviceSecurity.write_file(path, API_TOKEN.value.encode())
+    print(f"The token of the local API is in {path}", file=sys.stderr)
+    return path
+
+
 async def finish_on_cancellation(coroutine):
     task = asyncio.create_task(coroutine)
     try:
@@ -51,6 +61,7 @@ async def maintain_resume_store(manager):
         manager.clean_partial_folders()
         await asyncio.sleep(15 * 60)
         await manager.refresh_resume_entries()
+        await manager.forget_history()
 
 
 @asynccontextmanager
@@ -67,19 +78,26 @@ async def lifespan(app: FastAPI):
             await manager.restore_paused()
             maintenance = asyncio.create_task(maintain_resume_store(manager))
 
-            if CONFIGURED_TOKEN is None:
-                print(f"Local development API token: {API_TOKEN}", file=sys.stderr)
+            token_file = None if API_TOKEN.given else await asyncio.to_thread(leave_token)
 
             try:
                 await manager.start()
+                await manager.forget_history()
+                await manager.ecosystem.configure()
                 yield
             finally:
+                await finish_on_cancellation(manager.ecosystem.close())
                 maintenance.cancel()
                 await asyncio.gather(maintenance, return_exceptions=True)
                 await finish_on_cancellation(manager.close())
                 idle.close()
+                if token_file is not None:
+                    token_file.unlink(missing_ok=True)
     except ProfileInUseError:
         app.state.startup_failure = "profile_in_use"
+        raise
+    except KeyUnavailableError:
+        app.state.startup_failure = "identity_unavailable"
         raise
     except InvalidDataDirectoryError:
         app.state.startup_failure = "invalid_data_directory"
@@ -100,10 +118,7 @@ async def wait_for_disconnect(websocket):
 async def websocket_endpoint(websocket: WebSocket):
     protocols = websocket.scope.get("subprotocols", [])
 
-    authorized = "onyx" in protocols and any(
-        secrets.compare_digest(protocol.encode(), API_TOKEN.encode())
-        for protocol in protocols
-    )
+    authorized = "onyx" in protocols and any(API_TOKEN.matches(protocol) for protocol in protocols)
 
     if not authorized:
         await websocket.close(code=1008)

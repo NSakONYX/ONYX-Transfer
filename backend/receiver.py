@@ -24,7 +24,9 @@ class Receiver:
 
     @property
     def enabled(self):
-        return self.manager.settings["incoming_transfers"]
+        remote = self.manager.remote
+        # While Core is asked for the first time, a running receiver stays.
+        return self.manager.settings["incoming_transfers"] and (not remote.closed or remote.asking)
 
     @property
     def exhausted(self):
@@ -72,7 +74,9 @@ class Receiver:
 
     def snapshot(self):
         job = self.manager.server_job()
-        if job is not None and job["stop_requested"]:
+        if self.manager.remote.closed and self.manager.settings["incoming_transfers"]:
+            status = "locked"
+        elif job is not None and job["stop_requested"]:
             status = "stopping"
         elif job is not None and job["ready"]:
             status = "listening"
@@ -106,7 +110,7 @@ class Receiver:
             now = asyncio.get_running_loop().time()
             job = manager.server_job()
             if job is None:
-                if not self.enabled or self.exhausted:
+                if not self.enabled or self.exhausted or manager.remote.closed:
                     return None
                 if now < self.retry_at:
                     return self.retry_at - now

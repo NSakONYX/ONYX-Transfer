@@ -88,7 +88,6 @@ async def backend(executable, workspace, profile):
     token = secrets.token_hex(32)
     environment = os.environ | {
         "HOME": str(workspace),
-        "ONYX_API_TOKEN": token,
         "ONYX_DATA_DIR": str(profile),
         "ONYX_ENGINE_PATH": str(workspace / "missing-engine"),
         "PATH": str(workspace / "empty-path"),
@@ -103,6 +102,8 @@ async def backend(executable, workspace, profile):
             stdout=asyncio.subprocess.PIPE, stderr=logs,
         )
         try:
+            process.stdin.write(token.encode() + b"\n")
+            await process.stdin.drain()
             message = json.loads(await asyncio.wait_for(process.stdout.readline(), timeout=25))
             yield process, message, token
         except Exception:

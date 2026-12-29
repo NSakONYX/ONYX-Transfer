@@ -35,6 +35,7 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
 
     async def open(self):
         security = Mock()
+        security.shut_out.return_value = set()
         security.list_peers.side_effect = lambda: self.peers
         security.get_peer.side_effect = lambda fingerprint: next(
             peer for peer in self.peers if peer["fingerprint"] == fingerprint

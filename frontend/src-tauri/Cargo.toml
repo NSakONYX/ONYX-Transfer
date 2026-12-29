@@ -1,6 +1,6 @@
 [package]
 name = "onyx-transfer-desktop"
-version = "1.0.0"
+version = "1.2.0"
 description = "Desktop interface for ONYX Transfer"
 edition = "2024"
 

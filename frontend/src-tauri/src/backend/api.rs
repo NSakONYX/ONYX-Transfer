@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use super::model::{
-    CancelReceipt, DeviceGroup, DeviceProfile, ExportFormat, FolderVersion, GroupRequest, History,
+    CancelReceipt, DeviceGroup, DeviceProfile, EcosystemFiles, EcosystemRequest, ExportFormat, FolderVersion, GroupRequest, History,
     HistoryDevice, HistoryFilter, HistoryPage, HistorySource, PairingInvitation, Peer, Priority, ProfileChanges,
     PublicIdentity, QueueDirection, ReceivedLocation, SendReceipt, SendRequest, Settings,
     ReportFormat, RequestDirection, RequestedFiles, SettingsResult, Snapshot, Statistics,
@@ -15,6 +15,8 @@ use super::model::{
 pub const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 /// Writing a long history to a slow disk takes longer than other requests.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(120);
+/// A new identity ends every connection first.
+const RENEWAL_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ApiError {
@@ -221,6 +223,57 @@ impl BackendApi {
             ));
         }
         self.delete(&format!("/api/peers/{fingerprint}")).await
+    }
+
+    /// Replace the key of this device. Every pairing ends.
+    pub async fn renew_identity(&self) -> Result<(), ApiError> {
+        let request = self
+            .route(Method::POST, "/api/identity/renew")
+            .timeout(RENEWAL_TIMEOUT);
+        let result: Acknowledgement = self.send_request(request).await?;
+        if result.status == "renewed" {
+            Ok(())
+        } else {
+            Err(ApiError::INVALID_RESPONSE)
+        }
+    }
+
+    /// Let a device in again that ONYX Hub had shut out before the connection with it was ended.
+    pub async fn let_device_in(&self, fingerprint: &str) -> Result<(), ApiError> {
+        if !valid_fingerprint(fingerprint) {
+            return Err(ApiError::new(
+                "invalid_request",
+                "Invalid device fingerprint.",
+            ));
+        }
+        self.post(&format!("/api/peers/{fingerprint}/let-in"), None, "changed")
+            .await
+    }
+
+    pub async fn ecosystem_requests(&self) -> Result<Vec<EcosystemRequest>, ApiError> {
+        self.request(Method::GET, "/api/ecosystem/requests", None).await
+    }
+
+    pub async fn ecosystem_files(&self, id: &str, offset: u32) -> Result<EcosystemFiles, ApiError> {
+        validate_ecosystem_id(id)?;
+        let path = format!("/api/ecosystem/requests/{id}/files?offset={offset}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// The selection is what the user has seen. The backend refuses an answer to anything else.
+    pub async fn decide_ecosystem_request(
+        &self,
+        id: &str,
+        accept: bool,
+        selection: Option<String>,
+    ) -> Result<(), ApiError> {
+        validate_ecosystem_id(id)?;
+        self.post(
+            &format!("/api/ecosystem/requests/{id}"),
+            Some(json!({ "accept": accept, "selection": selection })),
+            "submitted",
+        )
+        .await
     }
 
     pub async fn change_profile(
@@ -754,6 +807,14 @@ fn validate_transfer_id(id: &str) -> Result<(), ApiError> {
     }
 }
 
+fn validate_ecosystem_id(id: &str) -> Result<(), ApiError> {
+    if id.strip_prefix("trf_").is_some_and(|id| valid_hex_id(id, 32)) {
+        Ok(())
+    } else {
+        Err(ApiError::new("invalid_request", "Invalid transfer ID."))
+    }
+}
+
 fn validate_partial_id(id: &str) -> Result<(), ApiError> {
     let valid = if let Some(id) = id.strip_prefix("s-") {
         valid_hex_id(id, 32)
@@ -794,6 +855,15 @@ mod tests {
         assert!(valid_scoped_id(&format!("{job}:42")));
         for suffix in ["2/other", "2?test", "1%2F", "", "+2", "0"] {
             assert!(!valid_scoped_id(&format!("{job}:{suffix}")));
+        }
+    }
+
+    #[test]
+    fn ids_of_the_ecosystem_are_validated_before_they_enter_a_route() {
+        let id = "a".repeat(32);
+        assert!(validate_ecosystem_id(&format!("trf_{id}")).is_ok());
+        for invalid in [id.clone(), format!("trf_{id}/files"), format!("trf_../{id}"), "trf_".into()] {
+            assert!(validate_ecosystem_id(&invalid).is_err());
         }
     }
 

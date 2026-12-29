@@ -51,6 +51,20 @@ pub struct Snapshot {
     pub resume_entries: Vec<ResumeEntry>,
     pub resume_error: Option<String>,
     pub settings: Settings,
+    /// Whether this version can connect to ONYX Hub.
+    #[serde(default)]
+    pub ecosystem_available: bool,
+    /// How that connection goes.
+    #[serde(default)]
+    pub ecosystem: Option<EcosystemState>,
+    /// Requests of other programs on this computer that wait for the user.
+    #[serde(default)]
+    pub ecosystem_requests: Vec<String>,
+    /// Whether this computer may talk to other devices now.
+    #[serde(default)]
+    pub remote_access: RemoteAccess,
+    /// How the private key of this device is kept, for the settings.
+    pub key_protection: Option<KeyProtection>,
     pub pending_requests: Vec<IncomingRequest>,
     #[serde(default)]
     pub request_results: Vec<RequestResult>,
@@ -63,6 +77,76 @@ pub struct Snapshot {
     pub integrity: Option<IntegrityCheck>,
     #[serde(default)]
     pub presets: Vec<Preset>,
+}
+
+/// While ONYX Hub decides as well, it can lock all remote access.
+#[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
+pub struct RemoteAccess {
+    pub managed: bool,
+    pub reason: Option<ClosedReason>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClosedReason {
+    Locked,
+    /// ONYX Core does not answer, so nobody knows whether there is a lock.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyProtection {
+    System,
+    /// The system has no key store that works.
+    File,
+}
+
+/// What another program on this computer wants to send. Only the user decides about it.
+#[derive(Deserialize, Serialize)]
+pub struct EcosystemRequest {
+    pub id: String,
+    /// Missing if the user has prepared it in ONYX Hub.
+    pub requested_by: Option<String>,
+    pub recipients: Vec<String>,
+    /// Stands for exactly these files and recipients. An answer names it.
+    pub selection: Option<String>,
+    /// Why it cannot be sent.
+    pub problem: Option<String>,
+    pub update: bool,
+    pub sources: Vec<EcosystemSource>,
+    pub file_count: u32,
+    pub total_bytes: u64,
+    pub created_at: i64,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct EcosystemSource {
+    pub path: String,
+    pub is_folder: bool,
+}
+
+/// A part of the complete list of files.
+#[derive(Deserialize, Serialize)]
+pub struct EcosystemFiles {
+    pub total: u32,
+    pub items: Vec<EcosystemFile>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct EcosystemFile {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// The connection to ONYX Hub, for the settings.
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
+pub struct EcosystemState {
+    pub state: String,
+    pub core: Option<String>,
+    pub protocol: Option<String>,
+    pub sdk: String,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
@@ -113,6 +197,12 @@ pub struct Settings {
     pub notifications: bool,
     #[serde(default)]
     pub minimize_to_tray: bool,
+    /// Whether modules on this computer can ask for transfers through ONYX Hub.
+    #[serde(default)]
+    pub ecosystem: bool,
+    /// How many days the history stays. None stands for everything.
+    #[serde(default)]
+    pub history_days: Option<u16>,
     /// Limits in MiB/s for all transfers together. None stands for unlimited.
     pub send_limit: Option<u16>,
     pub receive_limit: Option<u16>,
@@ -154,6 +244,9 @@ pub struct DeviceProfile {
     /// Whether the device can run speed tests with this one.
     #[serde(default)]
     pub link_tests: LinkTests,
+    /// ONYX Hub has shut it out. The pairing stays, and nothing goes there or comes from there.
+    #[serde(default)]
+    pub shut_out: bool,
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -255,6 +348,8 @@ pub enum ReceiverStatus {
     Disabled,
     Retrying,
     Failed,
+    /// ONYX Hub has locked all remote access, or nobody knows whether it has.
+    Locked,
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -1170,8 +1265,12 @@ mod tests {
             "jobs": [], "devices": [],
             "settings": {
                 "device_name": "Test", "receive_directory": "/tmp", "max_outgoing_sessions": 4,
-                "automatic_discovery": false, "minimize_to_tray": true
+                "automatic_discovery": false, "minimize_to_tray": true, "history_days": 90
             },
+            "receiver": { "status": "locked", "error": null },
+            "remote_access": { "managed": true, "reason": "locked" },
+            "key_protection": "file",
+            "ecosystem_requests": [format!("trf_{id}")],
             "transfers": [{
                 "id": "job:1", "filename": "Project", "direction": "receive", "peer": "10.0.0.2",
                 "total_bytes": 9, "transferred_bytes": 3, "percentage": 33.3, "speed_bps": 0.0,
@@ -1212,7 +1311,8 @@ mod tests {
             }],
             "device_profiles": [{
                 "fingerprint": peer, "favorite": true, "organize": "month", "auto_accept": true,
-                "auto_accept_limit": 1_u64 << 40, "priority": "low", "folder_updates": false
+                "auto_accept_limit": 1_u64 << 40, "priority": "low", "folder_updates": false,
+                "shut_out": true
             }],
             "device_groups": [{ "id": id, "name": "Office", "members": [peer] }],
             "pending_requests": [{
@@ -1275,7 +1375,7 @@ mod tests {
         let shown = serde_json::to_value(&snapshot).unwrap();
         for field in [
             "connection", "operations", "device_groups", "auto_accepted", "selections",
-            "file_requests", "presets",
+            "file_requests", "presets", "receiver", "remote_access", "device_profiles",
         ] {
             let (shown, state) = (&shown[field], &state[field]);
             let (shown, state) = if shown.is_array() { (&shown[0], &state[0]) } else { (shown, state) };
@@ -1285,6 +1385,9 @@ mod tests {
         }
         assert!(snapshot.settings.minimize_to_tray && snapshot.settings.incoming_transfers);
         assert!(snapshot.settings.organize == Organize::None);
+        assert!(!snapshot.settings.ecosystem && !snapshot.ecosystem_available);
+        assert_eq!(snapshot.settings.history_days, Some(90));
+        assert_eq!((&shown["key_protection"], &shown["ecosystem_requests"]), (&state["key_protection"], &state["ecosystem_requests"]));
         let steps = &shown["transfers"][0]["steps"];
         assert_eq!((&steps["scan_ms"], &steps["during"]["hash_ms"]), (&json!(0.256), &json!(74.034)));
         assert_eq!(shown["link"]["current"]["report"]["latency"]["median_ms"], 0.41);

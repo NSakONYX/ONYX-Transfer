@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .config import validate_address
+from .selection import require_unchanged
 
 logger = logging.getLogger(__name__)
 QUEUE_LIMIT = 256
@@ -39,14 +40,17 @@ SAVED_FIELDS = (
     "priority",
     "overtaken",
     "exclusions",
+    "agreed",
 )
 SHOWN_FIELDS = (
-    *(field for field in SAVED_FIELDS if field not in ("paths", "overtaken", "exclusions")),
+    *(field for field in SAVED_FIELDS if field not in ("paths", "overtaken", "exclusions", "agreed")),
     "waiting"
 )
 # Fields that tasks from older versions do not have.
 NEW_TASK = {
     "mode": None, "operation_id": None, "priority": "normal", "overtaken": 0, "exclusions": None,
+    # The seals of the paths, if the user has agreed to them earlier, see `selection`.
+    "agreed": None,
 }
 
 
@@ -81,6 +85,8 @@ class TransferQueue:
         self.retry_at = None
         self.changed = asyncio.Event()
         self.worker = None
+        # Whether the saved queue is older than this one.
+        self.unsaved = False
 
     async def start(self):
         for task in await asyncio.to_thread(self.manager.database.load_queue):
@@ -121,7 +127,11 @@ class TransferQueue:
 
     async def advance(self):
         """Start every task that can start now, and note what the others wait for."""
+        if self.unsaved:
+            await self.save(self.tasks)
         await self.take_returned()
+        if self.manager.remote.closed:
+            return
         self.retry_at = None
         before = [task["waiting"] for task in self.tasks]
         others_wait = False
@@ -171,8 +181,28 @@ class TransferQueue:
         await asyncio.to_thread(self.manager.database.save_queue, [
             {field: task[field] for field in SAVED_FIELDS} for task in tasks
         ])
-        self.tasks = tasks
+        self.tasks, self.unsaved = tasks, False
         self.manager.notify()
+
+    async def hold_everything(self, devices=None):
+        """Let nothing start by itself any more, or nothing for these devices. Only the user resumes it.
+
+        This counts at once. If it cannot be saved now, the worker tries again.
+        """
+        def held(task):
+            concerned = task["state"] == "queued" and (devices is None or task["peer_id"] in devices)
+            return task | {"state": "paused", "waiting": None} if concerned else task
+
+        ids = {task["id"] for task in self.returned + self.tasks if held(task) is not task}
+        # A process that ends for the lock leaves nothing for later, but one could have done so just before.
+        self.returned = [held(task) for task in self.returned]
+        self.tasks, self.unsaved = [held(task) for task in self.tasks], True
+        self.wake()
+        async with self.manager.lock:
+            self.returned = [held(task) for task in self.returned]
+            await self.save([held(task) for task in self.tasks])
+            waiting = [task for task in self.tasks if task["id"] in ids]
+        await self.manager.mark_parts(waiting, "paused")
 
     def locate(self, task):
         """Return the current address of a device, or why it cannot be reached now."""
@@ -278,6 +308,9 @@ class TransferQueue:
         return [task["id"] for task in tasks]
 
     async def launch(self, task):
+        if task["agreed"] is not None and task["kind"] != "resume":
+            # The device can have been away for hours. A resumed file is compared by the engine.
+            await asyncio.to_thread(require_unchanged, task["paths"], task["agreed"])
         folder = "client-folder-update" if task["mode"] == "update" else "client-folder"
         command = {
             "files": ["client", task["address"], *task["paths"]],
@@ -330,6 +363,10 @@ class TransferQueue:
                 "files", task["address"], peer, paths, state="paused",
                 resume_key=transfer["resume_key"] if transfer else None,
                 operation_id=task["operation_id"], priority=task["priority"],
+                agreed=task["agreed"] and [
+                    seal for path, seal in zip(task["paths"], task["agreed"], strict=True)
+                    if path in paths
+                ],
             )
             self.returned.append(rest)
             return rest

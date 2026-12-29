@@ -4,7 +4,7 @@ See the [component diagram](../README.md#architecture) for the application bound
 
 ## Desktop communication and lifecycle
 
-React uses named Tauri IPC commands. Rust supervises the Python child, verifies its stdout readiness announcement with an authenticated REST request, then subscribes to the existing WebSocket stream. The managed backend binds an OS-assigned port on `127.0.0.1`. Rust supplies a fresh token through `ONYX_API_TOKEN` and uses it for the Bearer header and the WebSocket subprotocol handshake. The token stays outside the WebView. The REST client bypasses proxies and rejects redirects.
+React uses named Tauri IPC commands. Rust supervises the Python child, verifies its stdout readiness announcement with an authenticated REST request, then subscribes to the existing WebSocket stream. The managed backend binds an OS-assigned port on `127.0.0.1`. Rust makes a fresh token for each start and writes it as the first line to the standard input of the backend, which only the two processes can reach. It is in no argument, no environment variable, no log and not in the readiness announcement. Rust uses it for the Bearer header and the WebSocket subprotocol handshake. The token stays outside the WebView. The REST client bypasses proxies and rejects redirects.
 
 The WebSocket client reconnects with bounded backoff. React applies versioned snapshots and clears live data during disconnection. A notice above every page reports startup, a lost connection or a failure, and offers **Restart backend** after a failure. A working connection shows no status there. **Settings → About** always shows the state of the backend and of the file receiver.
 
@@ -21,6 +21,54 @@ The integrations are `src-tauri/integration/windows/hooks.nsh`, which writes and
 If startup fails in development, check the selected interpreter, its dependencies, and the profile path. End the other backend normally or select a different profile if the lock is held. Use **Restart backend** after a failed startup or an unexpected exit. A receiver failure can also indicate a missing engine executable or a conflict on TCP 7878. The standalone backend remains available with `python -m backend.main` on loopback port 8000.
 
 Development builds can use an absolute `ONYX_BACKEND_EXECUTABLE` for testing the managed backend. The installed desktop locates the packaged backend relative to Tauri's resource directory. The backend resolves the engine beside its own executable.
+
+### ONYX Hub
+
+[ONYX Ecosystem](https://github.com/NSakONYX/ONYX-Hub) connects applications on one computer. Its broker, ONYX Core, asks the user for permissions and passes messages. ONYX Transfer can join as the module `onyx.transfer`. The connection is **off by default**, and the switch is in the settings.
+
+The user can also admit ONYX Transfer in ONYX Hub first. The Hub reads `onyx-module.json` with `onyx-transfer-desktop --manifest`, asks for the permissions, and Core leaves a credential in the file `credentials/onyx.transfer.token` of its directory. The backend looks for it at its start and while it runs. A credential that it has not seen yet is the wish of the user to connect, so it turns the switch on **once** for each credential. Whoever turns the switch off afterwards is not asked again. A test of the backend compares `onyx-module.json` with the adapter, and `onyx-application.json` describes the application for the catalogue of the Hub.
+
+The adapter is `backend/ecosystem/`. `module.py` describes the actions and events, and `transfers.py` keeps the records of transfers that belong to a module. It runs inside the backend and calls the same methods of the engine manager as the interface. Its only dependency is the Python SDK, a versioned package from [`vendor/`](../vendor/README.md). Without it, or without ONYX Core, everything else works as before. The adapter opens no network port. It talks to Core through a named pipe or a Unix socket of the current user.
+
+| A module can | A module cannot |
+| --- | --- |
+| list devices and their state | pair a device or change its trust |
+| prepare a transfer of files or a folder | learn by that whether the files exist, how large they are or how many a folder has |
+| start a transfer that the user has approved | send anything that the user has not seen: every file and every device is shown first, in ONYX Hub or here |
+| see, pause, resume and cancel its own transfers | see the transfers of the user or of another module |
+| get events, with details only about its own transfers | get file names, paths or devices of other transfers |
+
+The receiving device notices no difference. It gets the usual request and decides itself. File contents never pass through Core.
+
+Who has asked for a transfer comes from the caller that Core has verified, never from a parameter. The records are in `ecosystem.json` in the profile: who has asked, the devices, when the user has agreed to what, and the result. They have no names of files, and go after 200 newer ones. A transfer starts only after its record has been saved. If that fails, nothing is sent. If Core starts again while a module waits for a transfer, the adapter continues to report the same transfer and never starts a second one.
+
+#### What the user agrees to
+
+`backend/selection.py` looks at the files when a module prepares a transfer. For each one it keeps a **seal**: the kind, the size, the times and the identity that the file system gives the file, and for a selection of up to 256 MiB also a digest of the contents. For a folder it has every entry. The question shows the whole list and all devices. If there is more than ONYX Hub shows completely (24 paths), one can only decline there and has to look at the list in the window of ONYX Transfer, which has all of it in pages.
+
+The answer names a hash over the devices with their names and all seals. An answer to anything else is refused. Before a transfer leaves the queue, every seal is compared again. If a file was changed or replaced, or a folder has another content, the transfer ends without sending. An approval ends with a lock and after 60 minutes, and it never counts for another transfer.
+
+Limits: the digest does not cover the contents of larger selections, only size, times and identity. Between the last comparison and the moment in which the engine opens a file there is a short time in which another program of the same user could still replace it.
+
+#### Whether the network may be used
+
+Alone, ONYX Transfer has only its own rules. While the connection with ONYX Hub is on, the Hub can lock all remote access, and `backend/remote_access.py` enforces it here:
+
+| | New connections, pairing, discovery, checks | Running transfers | The queue | Afterwards |
+| --- | --- | --- | --- | --- |
+| Lock in ONYX Hub | refused | stopped, and saved where that is possible | paused | Only the user resumes a transfer. Approvals are gone. |
+| ONYX Core does not answer, or has not admitted ONYX Transfer yet | refused | stopped, and saved where that is possible | waits | The queue goes on. Nothing that was stopped goes on by itself. |
+| ONYX Hub shuts out one device | refused for this device | stopped with this device | paused for this device | The pairing stays, and counts again when the Hub lets the device in. |
+
+Two places enforce it. Each part asks before it starts, and `engine_bridge.py` refuses every command to the engine that reaches the network, so a part that forgets to ask still cannot get out. The receiver of files on port 7878 ends as well. The adapter reports to Core only what it has checked: a lock counts as complete when the engine has no process left that could talk to another device. If something cannot be ended, the report says so, and ONYX Hub shows it.
+
+When the user has just turned the connection on, running transfers go on for up to 10 seconds until Core has said whether there is a lock. Turning it off in the settings is always possible. ONYX Transfer then has only its own rules again, and ONYX Hub shows that it does not manage it. A device that the Hub had shut out stays so until the user lets it in on the Devices page.
+
+ONYX Transfer and ONYX LAN have separate pairings and separate keys. Trust never moves from one to the other. The user can say in ONYX Hub that two entries are the same device. Then shutting it out counts for both.
+
+The desktop shell passes its own path in `ONYX_TRANSFER_APPLICATION`, and ONYX Hub uses it to open the window. `--view NAME` opens one of the pages `transfer`, `devices`, `history`, `statistics` and `settings`. Other names only show the window.
+
+The actions, events and rules are described [for authors of modules](ecosystem.md).
 
 ## Protocol versions
 
@@ -40,9 +88,9 @@ No format has changed since it was introduced. A client always offers `onyx-rece
 
 ### Compatibility between versions
 
-| Other device | What works with 1.0.0 |
+| Other device | What works with 1.2.0 |
 | --- | --- |
-| 1.0.0, desktop or Android | Everything |
+| 1.2.0, 1.1.0 or 1.0.0, desktop or Android | Everything |
 | 0.10.0-beta | Pairing, files, folders and Smart Folder Update. Missing there are ONYX Link, requests for files, the choice of single files and the display of a QR code. |
 | 0.9.0 | Pairing and files. Every file has a request of its own. |
 | Test versions of the Android app | Everything except receiving Smart Folder Updates and pairing with a QR code, depending on the version |

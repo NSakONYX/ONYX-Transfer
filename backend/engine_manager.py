@@ -3,7 +3,7 @@ import logging
 import sqlite3
 from collections import deque
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +12,7 @@ from .device_link import DeviceLink
 from .device_profiles import DeviceProfiles
 from .direct_connection import DirectConnection
 from .discovery import Discovery
+from .ecosystem import Ecosystem
 from .engine_bridge import EngineBridge
 from .file_requests import FileRequests
 from .incoming import Incoming
@@ -20,6 +21,7 @@ from .operations import RETRYABLE, UNFINISHED, Operations
 from .pairing import Pairing
 from .presets import Presets
 from .receiver import Receiver
+from .remote_access import RemoteAccess
 from .transfer_manager import TransferManager, source_details
 from .transfer_queue import TransferQueue
 
@@ -47,7 +49,9 @@ class EngineManager:
         self.cleaning = None
         self.clean_requested = False
 
-        self.bridge = EngineBridge()
+        # Before anything else that could use the network.
+        self.remote = RemoteAccess(self, settings.get("ecosystem", False))
+        self.bridge = EngineBridge(self.remote)
         self.transfer_manager = TransferManager()
 
         self.jobs = {}
@@ -63,6 +67,7 @@ class EngineManager:
         self.file_requests = FileRequests(self)
         self.integrity = Integrity(self)
         self.presets = Presets(self)
+        self.ecosystem = Ecosystem(self)
         self.background_tasks = set()
         self.trust_revision = 0
         self.history_revision = 0
@@ -740,6 +745,7 @@ class EngineManager:
                 else:
                     self.receiver.wake()
                 await self.pairing.configure()
+                self.background(self.forget_history())
                 self.notify()
                 return {"settings": deepcopy(self.settings)}
 
@@ -822,6 +828,7 @@ class EngineManager:
         async with self.lock:
             if self.closing:
                 raise RuntimeError("Engine manager is shutting down")
+            self.remote.require_open()
             if not self.settings["incoming_transfers"]:
                 raise RuntimeError("Incoming transfers are turned off.")
             if self.server_job() is not None:
@@ -837,22 +844,29 @@ class EngineManager:
         return await self.start_job("discover", ["discover"])
 
     def discovery_configuration(self):
-        if self.closing or not self.settings["automatic_discovery"]:
+        if self.closing or self.remote.closed or not self.settings["automatic_discovery"]:
             return None
         job = self.server_job()
         receiver_available = job is not None and job["ready"]
         return self.settings["device_name"], receiver_available, self.pairing.available
 
     def new_tasks(
-        self, address, files, folders, peer, *, folder_mode=None, exclusions=None, **details
+        self, address, files, folders, peer, *, folder_mode=None, exclusions=None, agreed=None,
+        **details
     ):
-        """Send the files in one session and every folder in its own."""
+        """Send the files in one session and every folder in its own.
+
+        `agreed` has the seals of what the user has agreed to earlier, see `selection`.
+        """
+        def seals(paths):
+            return {} if agreed is None else {"agreed": [agreed[path] for path in paths]}
+
         new_task = self.queue.new_task
-        tasks = [new_task("files", address, peer, files, **details)] if files else []
+        tasks = [new_task("files", address, peer, files, **details, **seals(files))] if files else []
         return tasks + [
             new_task(
                 "folder", address, peer, [folder], mode=folder_mode, exclusions=exclusions,
-                **details,
+                **details, **seals([folder]),
             )
             for folder in folders
         ]
@@ -862,6 +876,7 @@ class EngineManager:
     ):
         """Send to a device at a certain address. Sessions above the limit wait."""
         async with self.lock:
+            self.remote.require_open()
             peer = await asyncio.to_thread(self.security.get_peer, peer_id)
             tasks = self.new_tasks(
                 address, files, folders, peer,
@@ -884,7 +899,8 @@ class EngineManager:
         return None
 
     async def send(
-        self, recipients, files, folders, *, priority=None, update=False, exclusions=None
+        self, recipients, files, folders, *, priority=None, update=False, exclusions=None,
+        agreed=None
     ):
         """Send one selection to every recipient. They do not depend on each other.
 
@@ -892,6 +908,7 @@ class EngineManager:
         the ID of the operation that groups them if there are several recipients.
         """
         async with self.lock:
+            self.remote.require_open()
             tasks = []
             for peer_id in recipients:
                 peer = await asyncio.to_thread(self.security.get_peer, peer_id)
@@ -905,6 +922,7 @@ class EngineManager:
                     address, files, folders, peer,
                     priority=priority or self.profiles.get(peer_id)["priority"],
                     folder_mode="update" if update else None, exclusions=exclusions,
+                    agreed=agreed,
                 )
 
             async def start():
@@ -1025,6 +1043,7 @@ class EngineManager:
             return await self._resume_transfer(key)
 
     async def _resume_transfer(self, key):
+        self.remote.require_open()
         await self.queue.take_returned()
         if self.resume_busy(key):
             raise RuntimeError("The transfer is already being resumed or in the queue")
@@ -1094,6 +1113,7 @@ class EngineManager:
 
     async def resume_queued(self, task_id):
         async with self.lock:
+            self.remote.require_open()
             await self.queue.take_returned()
             task = self.queue.find(task_id)
             if self.closing or task["state"] != "paused":
@@ -1189,6 +1209,7 @@ class EngineManager:
         async with self.lock:
             if self.closing:
                 raise RuntimeError("Engine manager is shutting down")
+            self.remote.require_open()
             operation = self.operations.find(operation_id)
             parts = {
                 task_id: part for task_id, part in operation["parts"].items()
@@ -1369,6 +1390,53 @@ class EngineManager:
             # Keep the trust lock until disk writes finish, even if the request is cancelled.
             return await self._finish_operation(commit())
 
+    async def renew_identity(self):
+        """Give this device a new key, for example after somebody else may have got the old one.
+
+        This ends every connection and every pairing, because the other devices know only the old key. They go on trusting
+        it until their users remove this device there.
+        """
+        async with self.remote.suspended(), self.lock:
+            if self.closing:
+                raise RuntimeError("Engine manager is shutting down")
+
+            async def commit():
+                paired = list(self.profiles.names)
+                try:
+                    await asyncio.to_thread(self.security.renew_identity)
+                finally:
+                    # The records of the devices are gone first, whatever happens afterwards.
+                    for fingerprint in paired:
+                        await self.drop_queued(fingerprint)
+                        await self.link.forget(fingerprint)
+                        await self.file_requests.forget(fingerprint)
+                        await self.profiles.forget(fingerprint)
+                    self.direct.disconnect()
+                    self.discovery.identities += 1
+                    self.trust_revision += 1
+                    self.notify()
+
+            await self._finish_operation(commit())
+
+    async def forget_history(self):
+        """Delete what is older than the user wants to keep. Without a choice, everything stays."""
+        days = self.settings["history_days"]
+        if days is None:
+            return
+        try:
+            deleted = await asyncio.to_thread(
+                self.database.forget_history,
+                (datetime.now(UTC) - timedelta(days=days)).isoformat(),
+                list(self.resume_entries),
+            )
+        except (sqlite3.Error, OSError):
+            logger.exception("Old entries of the history could not be deleted")
+            return
+        if deleted:
+            await self.integrity.clean()
+            self.history_revision += 1
+            self.notify()
+
     async def drop_queued(self, fingerprint):
         """Nothing waits for a device that is no longer trusted."""
         try:
@@ -1424,6 +1492,8 @@ class EngineManager:
             "devices": self.get_devices(),
             "pairing": self.pairing.snapshot(),
             "receiver": self.receiver.snapshot(),
+            "remote_access": self.remote.snapshot(),
+            "key_protection": self.security.key.protection,
             "trust_revision": self.trust_revision,
             "history_revision": self.history_revision,
             "transfers": self.transfer_manager.get_transfers(),
@@ -1459,6 +1529,9 @@ class EngineManager:
             ],
             "resume_error": self.resume_error,
             "settings": deepcopy(self.settings),
+            "ecosystem_available": self.ecosystem.available,
+            "ecosystem": self.ecosystem.snapshot(),
+            "ecosystem_requests": self.ecosystem.waiting(),
             "pending_requests": deepcopy(list(self.pending_requests.values())),
             "request_results": deepcopy(list(self.request_results)),
         }
